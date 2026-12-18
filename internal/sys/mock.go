@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // MockRunner simulates command execution for deterministic unit tests.
@@ -83,22 +84,37 @@ func (m *MockEnv) Environ() []string {
 	return out
 }
 
-// MockDialer simulates TCP port dialing and records dialed addresses.
+// MockDialer simulates TCP port dialing and records dialed addresses safely across goroutines.
 type MockDialer struct {
+	mu         sync.Mutex
 	Results    map[string]error
 	DefaultErr error
 	Dialed     []string
 }
 
 func (m *MockDialer) DialContext(_ context.Context, _, address string) error {
+	m.mu.Lock()
 	m.Dialed = append(m.Dialed, address)
-	if err, ok := m.Results[address]; ok {
-		return err
+	resErr, ok := m.Results[address]
+	defErr := m.DefaultErr
+	m.mu.Unlock()
+
+	if ok {
+		return resErr
 	}
-	if m.DefaultErr != nil {
-		return m.DefaultErr
+	if defErr != nil {
+		return defErr
 	}
 	return errors.New("connection refused")
+}
+
+// DialedAddrs returns a snapshot of all dialed addresses.
+func (m *MockDialer) DialedAddrs() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, len(m.Dialed))
+	copy(out, m.Dialed)
+	return out
 }
 
 // NewMockSystem creates a deterministic System with initialized mock implementations.
