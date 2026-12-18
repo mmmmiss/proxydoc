@@ -1,0 +1,4 @@
+global	file:/Users/alice/.gitconfig	http.proxy http://127.0.0.1:1087
+global	file:/Users/alice/.gitconfig-work	http.https://github.com.proxy socks5h://127.0.0.1:7891
+local	file:/Users/alice/work/repo/.git/config	https.proxy http://127.0.0.1:8080
+local	file:/Users/alice/work/repo/.git/config	http.https://internal.corp.proxy 

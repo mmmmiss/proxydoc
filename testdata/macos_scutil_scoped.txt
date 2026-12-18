@@ -1,0 +1,26 @@
+<dict> {
+  ExceptionsList : <array> {
+    0 : 127.0.0.1
+    1 : localhost
+    2 : *.corp.internal
+  }
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7890
+  HTTPSProxy : 127.0.0.1
+  ProxyAutoConfigEnable : 1
+  ProxyAutoConfigURLString : https://user:pass@pac.corp.internal/sub/abcdef0123456789abcdef/proxy.pac?token=supersecret
+  SOCKSEnable : 0
+  __SCOPED__ : <dict> {
+    en0 : <dict> {
+      HTTPEnable : 0
+      HTTPSEnable : 0
+      SOCKSEnable : 0
+      ExceptionsList : <array> {
+        0 : 169.254/16
+      }
+    }
+  }
+}

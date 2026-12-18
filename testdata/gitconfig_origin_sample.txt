@@ -1,0 +1,3 @@
+file:/Users/alice/.gitconfig	http.proxy http://127.0.0.1:1087
+file:/Users/alice/.gitconfig	http.https://github.com.proxy socks5h://127.0.0.1:7891
+file:/Users/alice/work/repo/.git/config	https.proxy http://127.0.0.1:8080

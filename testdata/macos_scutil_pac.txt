@@ -1,0 +1,8 @@
+<dict> {
+  ExcludeSimpleHostnames : 0
+  HTTPEnable : 0
+  HTTPSEnable : 0
+  ProxyAutoConfigEnable : 1
+  ProxyAutoConfigURLString : http://127.0.0.1:7890/proxy.pac
+  SOCKSEnable : 0
+}

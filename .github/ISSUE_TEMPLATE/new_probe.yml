@@ -1,0 +1,25 @@
+name: New Toolchain Probe
+description: Request or propose a new read-only probe (e.g., Docker, npm, uv, SSH)
+title: "[Probe]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: toolchain
+    attributes:
+      label: Toolchain / Tool Name
+      placeholder: "e.g., Docker Desktop, npm/pnpm, uv, SSH"
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Read-only commands or config files
+      description: Which commands or config files expose this toolchain's proxy settings?
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample output (redacted)
+      description: Paste a sanitized sample output so we can build a fixture test.
+      render: text

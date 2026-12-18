@@ -1,0 +1,9 @@
+Routing tables
+
+Internet:
+Destination        Gateway            Flags               Netif Expire
+0/1                utun3              USc                 utun3
+default            192.168.1.1        UGScg                 en0
+127.0.0.1          127.0.0.1          UH                    lo0
+128.0/1            utun3              USc                 utun3
+198.18.0.0/15      link#18            UCS                 utun3

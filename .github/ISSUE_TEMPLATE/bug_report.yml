@@ -1,0 +1,32 @@
+name: Bug Report
+description: Report a false positive, missed conflict, or parser issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please run `proxydoc --redact --markdown` (or `proxydoc --redact --json`) and paste the output below.
+        Never paste unredacted credentials or private IPs.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the expected diagnosis vs what proxydoc reported.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Redacted proxydoc output
+      description: Paste output from `proxydoc --redact --markdown` or `proxydoc --redact --json`
+      render: markdown
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS & Proxy Client
+      placeholder: "e.g., macOS 15.2 (arm64), Clash Verge Rev TUN mode"
+    validations:
+      required: true

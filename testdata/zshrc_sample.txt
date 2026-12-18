@@ -1,0 +1,13 @@
+# Path to oh-my-zsh installation.
+export ZSH="$HOME/.oh-my-zsh"
+
+# Old proxy config (commented out)
+# export http_proxy=http://127.0.0.1:1087
+# export https_proxy=http://127.0.0.1:1087
+
+export PATH="/opt/homebrew/bin:$PATH"
+
+# Added for Clash Verge
+export ALL_PROXY="http://127.0.0.1:7890" # clash mixed port
+export http_proxy='http://127.0.0.1:7890'
+export NO_PROXY="localhost,127.0.0.1"

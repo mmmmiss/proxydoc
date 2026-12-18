@@ -1,0 +1,3 @@
+default dev Meta scope link
+172.20.0.0/20 dev eth0 proto kernel scope link src 172.20.10.5
+198.18.0.0/15 dev Meta scope link
