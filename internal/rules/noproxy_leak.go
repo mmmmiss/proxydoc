@@ -35,13 +35,17 @@ func (NoProxyLeakRule) Evaluate(snap model.Snapshot) []model.Finding {
 	}
 
 	if !hasUC && !hasLC {
+		const defVal = "localhost,127.0.0.1,::1"
 		return []model.Finding{{
-			RuleID:      "R005",
-			Severity:    model.SeverityWarn,
-			Title:       "NO_PROXY Missing Loopback Bypass",
-			RootCause:   "Neither NO_PROXY nor no_proxy is set (configuration omission, not proof of an active leak). Clients differ in whether they bypass loopback automatically and in which variable case they read.",
-			Evidence:    []string{"NO_PROXY is unset", "no_proxy is unset"},
-			FixCommands: []string{`export NO_PROXY="localhost,127.0.0.1,::1"`},
+			RuleID:    "R005",
+			Severity:  model.SeverityWarn,
+			Title:     "NO_PROXY Missing Loopback Bypass",
+			RootCause: "Neither NO_PROXY nor no_proxy is set (configuration omission, not proof of an active leak). Clients differ in whether they bypass loopback automatically and in which variable case they read.",
+			Evidence:  []string{"NO_PROXY is unset", "no_proxy is unset"},
+			FixCommands: []string{
+				"export NO_PROXY=" + shellQuote(defVal),
+				"export no_proxy=" + shellQuote(defVal),
+			},
 		}}
 	}
 
@@ -51,13 +55,13 @@ func (NoProxyLeakRule) Evaluate(snap model.Snapshot) []model.Finding {
 	if hasUC {
 		if missingUC := missingLoopbackTokens(rawUC); len(missingUC) > 0 {
 			evidence = append(evidence, fmt.Sprintf("NO_PROXY=%q is missing: %s", rawUC, strings.Join(missingUC, ", ")))
-			fixes = append(fixes, fmt.Sprintf("export NO_PROXY=%q", buildNoProxyValue(rawUC, missingUC)))
+			fixes = append(fixes, "export NO_PROXY="+shellQuote(buildNoProxyValue(rawUC, missingUC)))
 		}
 	}
 	if hasLC {
 		if missingLC := missingLoopbackTokens(rawLC); len(missingLC) > 0 {
 			evidence = append(evidence, fmt.Sprintf("no_proxy=%q is missing: %s", rawLC, strings.Join(missingLC, ", ")))
-			fixes = append(fixes, fmt.Sprintf("export no_proxy=%q", buildNoProxyValue(rawLC, missingLC)))
+			fixes = append(fixes, "export no_proxy="+shellQuote(buildNoProxyValue(rawLC, missingLC)))
 		}
 	}
 

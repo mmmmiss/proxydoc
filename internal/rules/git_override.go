@@ -96,12 +96,9 @@ func matchesAnyEndpoint(target model.ProxyEndpoint, list []model.ProxyEndpoint) 
 }
 
 func gitUnsetCommand(entry model.GitProxyEntry) string {
-	key := entry.Key
-	if strings.ContainsAny(key, ":/ ") {
-		key = fmt.Sprintf("%q", key)
-	}
+	key := shellArg(entry.Key)
 	if entry.IsIncluded && entry.FilePath != "" {
-		return fmt.Sprintf("git config --file %q --unset %s", entry.FilePath, key)
+		return fmt.Sprintf("git config --file %s --unset %s", shellQuote(entry.FilePath), key)
 	}
 	scopeFlag := "--global"
 	switch entry.Scope {

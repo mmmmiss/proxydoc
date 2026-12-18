@@ -42,46 +42,79 @@ jobs:
 
       - name: Native smoke test
         run: |
-          set +e
-          ./bin/proxydoc --json --redact > smoke_clean.json
-          code_clean=$?
-          set -e
-          echo "Clean smoke exit code: $code_clean"
-          if [ "$code_clean" -ne 0 ] && [ "$code_clean" -ne 2 ]; then
-            echo "Unexpected exit code from clean smoke test: $code_clean"
-            cat smoke_clean.json
-            exit 1
-          fi
-
-          set +e
-          HTTP_PROXY="http://smoke_user:smoke_secret_99@127.0.0.1:1" ./bin/proxydoc --json --redact > smoke_cred.json
-          code_cred=$?
-          set -e
-          echo "Credential smoke exit code: $code_cred"
-          if [ "$code_cred" -ne 0 ] && [ "$code_cred" -ne 2 ]; then
-            echo "Unexpected exit code from credential smoke test: $code_cred"
-            cat smoke_cred.json
-            exit 1
-          fi
-
           python3 - <<'PY'
           import json
+          import os
+          import socket
+          import subprocess
 
-          for path in ("smoke_clean.json", "smoke_cred.json"):
-              with open(path, "r", encoding="utf-8") as f:
-                  raw = f.read()
-              data = json.loads(raw)
-              assert data["version"], f"{path}: missing version"
-              assert data["os"] in ("linux", "darwin"), f"{path}: unexpected os {data['os']}"
-              assert data["arch"], f"{path}: missing arch"
-              assert data["redacted"] is True, f"{path}: redacted must be True"
-              assert "summary" in data and data["summary"]["status"] in ("OK", "WARN", "CONFLICT")
-              assert "snapshot" in data and "probes" in data["snapshot"]
-              assert isinstance(data["findings"], list)
+          proxy_keys = [
+              "http_proxy", "HTTP_PROXY",
+              "https_proxy", "HTTPS_PROXY",
+              "all_proxy", "ALL_PROXY",
+              "no_proxy", "NO_PROXY",
+          ]
 
-          with open("smoke_cred.json", "r", encoding="utf-8") as f:
-              cred_raw = f.read()
-          assert "smoke_user" not in cred_raw, "credential username leaked in smoke output"
-          assert "smoke_secret_99" not in cred_raw, "credential password leaked in smoke output"
+          # 1. Isolated clean-env smoke test (no runner proxy vars, no runner mutation)
+          clean_env = {k: v for k, v in os.environ.items() if k not in proxy_keys}
+          res_clean = subprocess.run(
+              ["./bin/proxydoc", "--json", "--redact"],
+              env=clean_env,
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          assert res_clean.returncode in (0, 2), f"clean smoke unexpected exit {res_clean.returncode}: {res_clean.stderr}"
+          assert res_clean.stderr == "", f"clean smoke unexpected stderr: {res_clean.stderr}"
+          clean_data = json.loads(res_clean.stdout)
+          assert clean_data["redacted"] is True
+          assert clean_data["os"] in ("linux", "darwin")
+          for probe_name in ("sysproxy", "tunroute", "shellenv", "gitconfig"):
+              assert probe_name in clean_data["snapshot"]["probes"], f"missing probe {probe_name}"
+
+          # 2. Isolated synthetic credential + guaranteed closed loopback port smoke test
+          sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          sock.bind(("127.0.0.1", 0))
+          closed_port = sock.getsockname()[1]
+          sock.close()
+
+          cred_env = dict(clean_env)
+          cred_env["HTTP_PROXY"] = f"http://smoke_user:smoke_secret_99@127.0.0.1:{closed_port}"
+
+          res_cred = subprocess.run(
+              ["./bin/proxydoc", "--json", "--redact"],
+              env=cred_env,
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          assert res_cred.returncode == 2, f"expected exit code 2 for refused HTTP_PROXY, got {res_cred.returncode}: {res_cred.stderr}"
+          assert res_cred.stderr == "", f"credential smoke unexpected stderr: {res_cred.stderr}"
+          assert "smoke_user" not in res_cred.stdout and "smoke_user" not in res_cred.stderr, "smoke_user leaked"
+          assert "smoke_secret_99" not in res_cred.stdout and "smoke_secret_99" not in res_cred.stderr, "smoke_secret_99 leaked"
+
+          cred_data = json.loads(res_cred.stdout)
+          assert cred_data["redacted"] is True
+          assert cred_data["summary"]["status"] == "CONFLICT"
+          assert cred_data["summary"]["conflict_count"] >= 1
+
+          vars_list = cred_data["snapshot"]["shell_env"]["vars"]
+          matched_vars = [v for v in vars_list if v["key"] == "HTTP_PROXY"]
+          assert len(matched_vars) == 1, f"HTTP_PROXY missing from snapshot.shell_env.vars: {vars_list}"
+          ep = matched_vars[0]["endpoint"]
+          assert ep["host"] == "127.0.0.1", f"unexpected endpoint host: {ep}"
+          assert ep["port"] == closed_port, f"expected port {closed_port}, got {ep}"
+          assert ep["has_auth"] is True, f"expected has_auth=True, got {ep}"
+          assert ep["reachable"] is False, f"expected reachable=False, got {ep}"
+          assert ep["dial_status"] == "refused", f"expected dial_status=refused, got {ep}"
+
+          conflicts = [f for f in cred_data["findings"] if f["severity"] == "CONFLICT"]
+          assert any(
+              f["rule_id"] in ("R001", "R002") and f"127.0.0.1:{closed_port}" in json.dumps(f)
+              for f in conflicts
+          ), f"expected CONFLICT finding for 127.0.0.1:{closed_port}, got: {conflicts}"
+
+          print(f"Clean smoke exit={res_clean.returncode}; Cred smoke exit={res_cred.returncode}")
+          print(f"Verified HTTP_PROXY 127.0.0.1:{closed_port} dial_status={ep['dial_status']} conflict_rules={[f['rule_id'] for f in conflicts]}")
           print("Native smoke tests passed cleanly.")
           PY

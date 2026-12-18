@@ -21,7 +21,7 @@ var (
 	ipv4Re          = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	ipv6Re          = regexp.MustCompile(`(?i)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}`)
 	urlHostRe       = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://(?:<REDACTED>@)?)([A-Za-z0-9.-]+)`)
-	noProxyAssignRe = regexp.MustCompile(`(?i)\b(no_proxy)=("([^"]*)"|([^\s]+))`)
+	noProxyAssignRe = regexp.MustCompile(`(?i)\b(no_proxy)=("([^"]*)"|'([^']*)'|([^\s]+))`)
 	bareInternalRe  = regexp.MustCompile(`(?i)\b(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.(?:internal|corp|local|lan|home|intranet|svc|cluster\.local)\b`)
 )
 
@@ -251,14 +251,17 @@ func redactText(s string, opts Options) string {
 	out = urlCredRe.ReplaceAllString(out, "${1}<REDACTED>@")
 	out = noProxyAssignRe.ReplaceAllStringFunc(out, func(m string) string {
 		sub := noProxyAssignRe.FindStringSubmatch(m)
-		if len(sub) < 5 {
+		if len(sub) < 6 {
 			return m
 		}
 		key := sub[1]
 		if sub[3] != "" {
 			return key + `="` + redactNoProxyList(sub[3]) + `"`
 		}
-		return key + "=" + redactNoProxyList(sub[4])
+		if sub[4] != "" {
+			return key + `='` + redactNoProxyList(sub[4]) + `'`
+		}
+		return key + "=" + redactNoProxyList(sub[5])
 	})
 	out = urlHostRe.ReplaceAllStringFunc(out, func(m string) string {
 		parts := urlHostRe.FindStringSubmatch(m)

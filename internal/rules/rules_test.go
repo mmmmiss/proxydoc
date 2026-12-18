@@ -182,14 +182,14 @@ func TestEvaluate_R005IndependentCaseAnalysis(t *testing.T) {
 
 	t.Run("uppercase only missing ::1", func(t *testing.T) {
 		f := runR005("localhost,127.0.0.1", "")
-		if len(f) != 1 || len(f[0].FixCommands) != 1 || f[0].FixCommands[0] != `export NO_PROXY="localhost,127.0.0.1,::1"` {
+		if len(f) != 1 || len(f[0].FixCommands) != 1 || f[0].FixCommands[0] != `export NO_PROXY='localhost,127.0.0.1,::1'` {
 			t.Fatalf("unexpected fix: %+v", f)
 		}
 	})
 
 	t.Run("lowercase only missing ::1", func(t *testing.T) {
 		f := runR005("", "localhost,127.0.0.1")
-		if len(f) != 1 || len(f[0].FixCommands) != 1 || f[0].FixCommands[0] != `export no_proxy="localhost,127.0.0.1,::1"` {
+		if len(f) != 1 || len(f[0].FixCommands) != 1 || f[0].FixCommands[0] != `export no_proxy='localhost,127.0.0.1,::1'` {
 			t.Fatalf("unexpected fix: %+v", f)
 		}
 	})
@@ -199,10 +199,10 @@ func TestEvaluate_R005IndependentCaseAnalysis(t *testing.T) {
 		if len(f) != 1 || len(f[0].FixCommands) != 2 {
 			t.Fatalf("expected 2 independent fixes, got: %+v", f)
 		}
-		if f[0].FixCommands[0] != `export NO_PROXY="corp.internal,127.0.0.1,localhost,::1"` {
+		if f[0].FixCommands[0] != `export NO_PROXY='corp.internal,127.0.0.1,localhost,::1'` {
 			t.Errorf("uppercase fix corrupted or dropped unique entry: %q", f[0].FixCommands[0])
 		}
-		if f[0].FixCommands[1] != `export no_proxy="dev.local,localhost,127.0.0.1,::1"` {
+		if f[0].FixCommands[1] != `export no_proxy='dev.local,localhost,127.0.0.1,::1'` {
 			t.Errorf("lowercase fix corrupted or dropped unique entry: %q", f[0].FixCommands[1])
 		}
 	})
@@ -243,6 +243,9 @@ func TestEvaluate_R005IndependentCaseAnalysis(t *testing.T) {
 		}
 		if !strings.Contains(f[0].RootCause, "not proof of an active leak") || !strings.Contains(f[0].RootCause, "Clients differ") {
 			t.Fatalf("RootCause wording should note configuration omission and client differences: %q", f[0].RootCause)
+		}
+		if len(f[0].FixCommands) != 2 || f[0].FixCommands[0] != `export NO_PROXY='localhost,127.0.0.1,::1'` || f[0].FixCommands[1] != `export no_proxy='localhost,127.0.0.1,::1'` {
+			t.Fatalf("both-unset should cover both NO_PROXY and no_proxy safely: %v", f[0].FixCommands)
 		}
 	})
 }

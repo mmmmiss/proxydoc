@@ -57,7 +57,7 @@ func TestRedactReport_ComprehensiveAndSyntheticSecrets(t *testing.T) {
 				Title:       "Dead Proxy Port",
 				RootCause:   "Failed connecting via http://synth_user:synth_p4ssw0rd@10.24.1.5:7890 and fd00:1234::56",
 				Evidence:    []string{"/Users/alice/.zshrc:42 -> http://synth_user:synth_p4ssw0rd@127.0.0.1:7890", `NO_PROXY="10.24.1.5,git.corp.internal" is missing: ::1`},
-				FixCommands: []string{"# Edit /Users/alice/.zshrc:42", `export NO_PROXY="10.24.1.5,git.corp.internal,localhost,127.0.0.1,::1"`},
+				FixCommands: []string{"# Edit /Users/alice/.zshrc:42", `export NO_PROXY='10.24.1.5,git.corp.internal,localhost,127.0.0.1,::1'`},
 			},
 		},
 	}

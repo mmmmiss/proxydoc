@@ -17,7 +17,7 @@ English | [简体中文](README_CN.md)
 
 <!-- TODO: Drag demo.mp4 here -->
 
-> **Simulated diagnostic scenario** (illustrative macOS split-brain example):
+> **Simulated diagnostic scenario** (illustrative macOS split-brain example; not captured from CI):
 
 ```text
 proxydoc v0.1.0  (darwin/arm64 · 48ms · offline)
@@ -40,8 +40,9 @@ DIAGNOSIS (2 conflicts, 1 warning)
     Fix: git config --global --unset http.proxy
 
   [WARN] R005 · NO_PROXY Missing Loopback Bypass
-    Why: Loopback bypass entries are missing in the configured NO_PROXY/no_proxy variable(s) (configuration omission, not proof of an active leak). Clients differ in automatic loopback bypass behavior and uppercase vs lowercase precedence.
-    Fix: export NO_PROXY="localhost,127.0.0.1,::1"
+    Why: Neither NO_PROXY nor no_proxy is set (configuration omission, not proof of an active leak). Clients differ in whether they bypass loopback automatically and in which variable case they read.
+    Fix: export NO_PROXY='localhost,127.0.0.1,::1'
+         export no_proxy='localhost,127.0.0.1,::1'
 
 Tip: Run `proxydoc --redact` to generate a safe report for GitHub Issues / forums.
 ```
@@ -106,7 +107,7 @@ Common flags:
 | **R002** | `CONFLICT` / `WARN` | **TUN + Env Coexistence / Conflict** — Active TUN routing with refused env proxy (`CONFLICT`, unsets only refused vars) or healthy dual-path coexistence (`WARN`). |
 | **R003** | `CONFLICT` / `WARN` | **Env Case Shadowing** — `http_proxy` vs `HTTP_PROXY` differ, causing Go/curl/Node/Python split-brain. |
 | **R004** | `CONFLICT` / `WARN` | **Git Silent Proxy Override** — `~/.gitconfig`, included files, worktree, or `.git/config` points to a refused or mismatched proxy. |
-| **R005** | `WARN` | **NO_PROXY Missing Loopback Bypass** — Advises when `NO_PROXY` or `no_proxy` omits `localhost`, `127.0.0.1`, or `::1` (analyzed independently). |
+| **R005** | `WARN` | **NO_PROXY Missing Loopback Bypass** — Advises independently for `NO_PROXY` and `no_proxy` when `localhost`, `127.0.0.1`, or `::1` is omitted (recommends setting both when both are unset). |
 
 ---
 
