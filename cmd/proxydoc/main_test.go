@@ -28,8 +28,9 @@ func TestCLI_EndToEndSplitBrainAndRedact(t *testing.T) {
 	runner.Commands["ifconfig"] = sys.CmdResult{Stdout: loadTestFixture(t, "macos_ifconfig_tun_active.txt")}
 	runner.Commands["netstat -rn -f inet"] = sys.CmdResult{Stdout: loadTestFixture(t, "macos_netstat_tun_default.txt")}
 	runner.Binaries["git"] = "/usr/bin/git"
-	runner.Commands[`git config --show-origin --show-scope --get-regexp ^(http|https)(\..+)?\.proxy$`] = sys.CmdResult{
-		Stdout: loadTestFixture(t, "gitconfig_scope_include.txt"),
+	runner.Commands[`git config -z --show-origin --show-scope --get-regexp ^(http|https)(\..+)?\.proxy$`] = sys.CmdResult{
+		Stdout: "global\x00file:/Users/alice/.gitconfig\x00http.proxy\nhttp://127.0.0.1:1087\x00" +
+			"global\x00file:/Users/alice/.gitconfig-work\x00http.https://github.com.proxy\nsocks5h://127.0.0.1:7891\x00",
 	}
 	fs.Files["/Users/alice/.zshrc"] = []byte(loadTestFixture(t, "zshrc_sample.txt"))
 	env.Vars["ALL_PROXY"] = "http://alice:secret_pw@127.0.0.1:7890"
@@ -68,7 +69,7 @@ func TestCLI_HealthyStrictMarkdownAutoRedactAndFlags(t *testing.T) {
 	runner.Commands["ifconfig"] = sys.CmdResult{Stdout: loadTestFixture(t, "macos_ifconfig_clean.txt")}
 	runner.Commands["netstat -rn -f inet"] = sys.CmdResult{Stdout: loadTestFixture(t, "macos_netstat_clean.txt")}
 	runner.Binaries["git"] = "/usr/bin/git"
-	runner.Commands[`git config --show-origin --show-scope --get-regexp ^(http|https)(\..+)?\.proxy$`] = sys.CmdResult{ExitCode: 1}
+	runner.Commands[`git config -z --show-origin --show-scope --get-regexp ^(http|https)(\..+)?\.proxy$`] = sys.CmdResult{ExitCode: 1}
 
 	// Empty NO_COLOR env var must NOT disable ANSI colors per no-color.org spec
 	env.Vars["NO_COLOR"] = ""

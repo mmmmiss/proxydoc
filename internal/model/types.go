@@ -281,12 +281,13 @@ type ShellEnvData struct {
 	NoProxyUC string          `json:"no_proxy_uc,omitempty"`
 }
 
-// GitProxyEntry records a single proxy entry from git config --show-origin.
+// GitProxyEntry records a single proxy entry from git config -z --show-origin.
 type GitProxyEntry struct {
 	Key        string        `json:"key"`
 	Scope      string        `json:"scope"`
 	FilePath   string        `json:"file_path"`
 	IsIncluded bool          `json:"is_included,omitempty"`
+	Disabled   bool          `json:"disabled,omitempty"`
 	Endpoint   ProxyEndpoint `json:"endpoint"`
 }
 

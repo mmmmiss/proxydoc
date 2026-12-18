@@ -2,7 +2,7 @@
 
 # proxydoc
 
-**An offline, zero-AI-dependency, deterministic CLI that diagnoses proxy & TUN split-brain across macOS/Linux developer toolchains in under 1 second.**
+**An offline, zero-AI-dependency, deterministic CLI that inspects local proxy & TUN configuration across macOS/Linux developer toolchains.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml/badge.svg)](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml)
@@ -17,6 +17,8 @@ English | [简体中文](README_CN.md)
 
 <!-- TODO: Drag demo.mp4 here -->
 
+> **Simulated diagnostic scenario** (illustrative macOS split-brain example):
+
 ```text
 proxydoc v0.1.0  (darwin/arm64 · 48ms · offline)
 
@@ -28,8 +30,8 @@ LAYER MATRIX
 
 DIAGNOSIS (2 conflicts, 1 warning)
 
-  [CONFLICT] R002 · TUN + Stale Env Split-Brain
-    Why: Active TUN mode (utun4) is routing traffic, but Shell Env forces CLI tools into a closed proxy port (127.0.0.1:7890).
+  [CONFLICT] R002 · TUN + Stale Env Proxy Conflict
+    Why: Active TUN mode (utun4) is routing traffic, while ALL_PROXY point(s) to a refused proxy port (127.0.0.1:7890).
     Fix: unset ALL_PROXY
          # Edit ~/.zshrc:42
 
@@ -37,8 +39,8 @@ DIAGNOSIS (2 conflicts, 1 warning)
     Why: ~/.gitconfig overrides network routing with a closed proxy (127.0.0.1:1087).
     Fix: git config --global --unset http.proxy
 
-  [WARN] R005 · NO_PROXY Loopback Leak
-    Why: Localhost addresses are missing from NO_PROXY; tools that do not automatically bypass loopback may route requests to local dev servers, databases, or local LLM servers (Ollama/vLLM) through the proxy.
+  [WARN] R005 · NO_PROXY Missing Loopback Bypass
+    Why: Loopback bypass entries are missing in the configured NO_PROXY/no_proxy variable(s) (configuration omission, not proof of an active leak). Clients differ in automatic loopback bypass behavior and uppercase vs lowercase precedence.
     Fix: export NO_PROXY="localhost,127.0.0.1,::1"
 
 Tip: Run `proxydoc --redact` to generate a safe report for GitHub Issues / forums.
@@ -46,17 +48,24 @@ Tip: Run `proxydoc --redact` to generate a safe report for GitHub Issues / forum
 
 ---
 
-## Why `proxydoc`? (The Offline Deadlock Paradox)
+## Why `proxydoc`?
 
-Existing tools like `tunnel-doctor` and `clash-doctor` are AI Agent Skills that require Claude Code / Cursor + a working LLM connection. **When your proxy or TUN routing breaks, your AI agent is the first thing to lose network access.**
+Cloud-hosted AI Agent Skills typically require a working LLM API connection. When your proxy or TUN routing breaks, cloud-backed agents often lose network access first. `proxydoc` compiles to a single static Go binary with zero AI or external network dependencies, giving you deterministic local diagnostics even when the internet is down.
 
-| Capability | `proxydoc` | AI Agent Skills | Manual `env` / `scutil` / `git` |
+| Capability | `proxydoc` | Cloud-hosted AI Agent Skills | Manual `env` / `scutil` / `git` |
 | --- | --- | --- | --- |
-| **Works 100% offline** | ✔ Single static Go binary | ✖ Deadlocks without LLM API | ✔ Manual |
-| **Deterministic root cause** | ✔ Same state = same diagnosis | ✖ Probabilistic guesses | ✖ Error-prone |
-| **Execution speed** | ✔ `< 100ms` | ✖ 10–30s multi-turn | ✖ Minutes |
+| **Works 100% offline** | ✔ Single static Go binary | ✖ Depends on reachable LLM endpoint | ✔ Manual |
+| **Deterministic root cause** | ✔ Same local state = same diagnosis | ✖ Probabilistic output | ✖ Error-prone |
+| **Execution speed** | ✔ Local-only (no remote HTTP calls) | ✖ Multi-turn inference latency | ✖ Minutes |
 | **Safe issue sharing (`--redact`)** | ✔ Built-in credential/IP/home masker | ✖ Manual scrubbing | ✖ Manual scrubbing |
 | **Agent-friendly (`--json`)** | ✔ Stable JSON + exit codes | N/A | ✖ Unstructured text |
+
+---
+
+## Scope & Boundaries
+
+- **What `proxydoc` checks**: Local OS proxy configuration, local TUN/routing tables, shell proxy environment variables & static RC file origins, Git proxy config, and **local TCP port reachability on loopback addresses only** (default `300ms` timeout).
+- **What `proxydoc` does NOT check**: Remote upstream proxy servers, DNS resolution over the internet, TLS handshakes, or external HTTP connectivity. It never modifies any user config file.
 
 ---
 
@@ -88,22 +97,22 @@ Common flags:
 | **System Proxy** | `scutil --proxy` (top-level HTTP/HTTPS/SOCKS, PAC, `ExceptionsList`) | GNOME `gsettings org.gnome.system.proxy` (gracefully reports unavailable on headless/non-GNOME) |
 | **TUN / Route** | `ifconfig` + `netstat -rn -f inet` (`utun*`, `0/1`+`128.0/1`, `198.18.0.0/15`) | `ip -o addr show up` + `ip route show` |
 | **Shell Env** | Process env (`http_proxy`/`HTTP_PROXY`/...) + static RC line tracer (`~/.zshrc`, `~/.bashrc`, ...) | Same |
-| **Git Config** | `git config --show-origin --show-scope --get-regexp` (supports `includeIf`) | Same |
+| **Git Config** | `git config -z --show-origin --show-scope --get-regexp` (supports `include`, `includeIf`, `worktree`, empty overrides) | Same |
 
 ### 5 Deterministic Rules
 | Rule | Severity | What It Catches |
 | --- | --- | --- |
 | **R001** | `CONFLICT` / `WARN` | **Dead Proxy Port / Timeout** — Loopback proxy port refuses TCP connections (`CONFLICT`) or times out (`WARN`). |
-| **R002** | `CONFLICT` / `WARN` | **TUN + Env Split-Brain** — Active TUN routing combined with stale/conflicting shell proxy vars. |
+| **R002** | `CONFLICT` / `WARN` | **TUN + Env Coexistence / Conflict** — Active TUN routing with refused env proxy (`CONFLICT`, unsets only refused vars) or healthy dual-path coexistence (`WARN`). |
 | **R003** | `CONFLICT` / `WARN` | **Env Case Shadowing** — `http_proxy` vs `HTTP_PROXY` differ, causing Go/curl/Node/Python split-brain. |
-| **R004** | `CONFLICT` / `WARN` | **Git Silent Proxy Override** — `~/.gitconfig`, included files, or `.git/config` points to a dead or mismatched proxy. |
-| **R005** | `WARN` | **NO_PROXY Loopback Leak** — `localhost`, `127.0.0.1`, or `::1` missing from `NO_PROXY` (breaks local dev / Ollama). |
+| **R004** | `CONFLICT` / `WARN` | **Git Silent Proxy Override** — `~/.gitconfig`, included files, worktree, or `.git/config` points to a refused or mismatched proxy. |
+| **R005** | `WARN` | **NO_PROXY Missing Loopback Bypass** — Advises when `NO_PROXY` or `no_proxy` omits `localhost`, `127.0.0.1`, or `::1` (analyzed independently). |
 
 ---
 
 ## Optional AI Agent Skill (`SKILL.md`)
 
-When your agent *is* online, drop [`SKILL.md`](SKILL.md) into your skill directory so Claude Code, Cursor, or Codex invokes `proxydoc --json --redact` instead of running 15 exploratory bash commands.
+When your agent *is* online (or using a local LLM), drop [`SKILL.md`](SKILL.md) into your skill directory so Claude Code, Cursor, or Codex invokes `proxydoc --json --redact` instead of running 15 exploratory bash commands.
 
 ---
 

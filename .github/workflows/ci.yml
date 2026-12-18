@@ -39,3 +39,49 @@ jobs:
 
       - name: Build binary
         run: go build -o bin/proxydoc ./cmd/proxydoc
+
+      - name: Native smoke test
+        run: |
+          set +e
+          ./bin/proxydoc --json --redact > smoke_clean.json
+          code_clean=$?
+          set -e
+          echo "Clean smoke exit code: $code_clean"
+          if [ "$code_clean" -ne 0 ] && [ "$code_clean" -ne 2 ]; then
+            echo "Unexpected exit code from clean smoke test: $code_clean"
+            cat smoke_clean.json
+            exit 1
+          fi
+
+          set +e
+          HTTP_PROXY="http://smoke_user:smoke_secret_99@127.0.0.1:1" ./bin/proxydoc --json --redact > smoke_cred.json
+          code_cred=$?
+          set -e
+          echo "Credential smoke exit code: $code_cred"
+          if [ "$code_cred" -ne 0 ] && [ "$code_cred" -ne 2 ]; then
+            echo "Unexpected exit code from credential smoke test: $code_cred"
+            cat smoke_cred.json
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+
+          for path in ("smoke_clean.json", "smoke_cred.json"):
+              with open(path, "r", encoding="utf-8") as f:
+                  raw = f.read()
+              data = json.loads(raw)
+              assert data["version"], f"{path}: missing version"
+              assert data["os"] in ("linux", "darwin"), f"{path}: unexpected os {data['os']}"
+              assert data["arch"], f"{path}: missing arch"
+              assert data["redacted"] is True, f"{path}: redacted must be True"
+              assert "summary" in data and data["summary"]["status"] in ("OK", "WARN", "CONFLICT")
+              assert "snapshot" in data and "probes" in data["snapshot"]
+              assert isinstance(data["findings"], list)
+
+          with open("smoke_cred.json", "r", encoding="utf-8") as f:
+              cred_raw = f.read()
+          assert "smoke_user" not in cred_raw, "credential username leaked in smoke output"
+          assert "smoke_secret_99" not in cred_raw, "credential password leaked in smoke output"
+          print("Native smoke tests passed cleanly.")
+          PY

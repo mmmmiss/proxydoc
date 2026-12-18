@@ -20,27 +20,33 @@ func (TUNEnvConflictRule) Evaluate(snap model.Snapshot) []model.Finding {
 		return nil
 	}
 
-	var envKeys []string
 	var evidence []string
-	var rcHints []string
-	seenRC := make(map[string]bool)
-	anyRefused := false
-	deadAddr := ""
+	var refusedKeys []string
+	var refusedAddrs []string
+	var refusedRCHints []string
+	seenRefusedAddr := make(map[string]bool)
+	seenRefusedRC := make(map[string]bool)
 
 	for _, v := range snap.ShellEnv.Vars {
 		if v.Endpoint == nil {
 			continue
 		}
-		envKeys = append(envKeys, v.Key)
 		st := effectiveDialStatus(*v.Endpoint)
 		status := "not probed"
 		switch st {
 		case model.DialStatusListening:
 			status = "listening"
 		case model.DialStatusRefused:
-			anyRefused = true
-			deadAddr = v.Endpoint.Addr()
 			status = "port closed"
+			refusedKeys = append(refusedKeys, v.Key)
+			if addr := v.Endpoint.Addr(); addr != "" && !seenRefusedAddr[addr] {
+				seenRefusedAddr[addr] = true
+				refusedAddrs = append(refusedAddrs, addr)
+			}
+			if v.Origin != "" && !seenRefusedRC[v.Origin] {
+				seenRefusedRC[v.Origin] = true
+				refusedRCHints = append(refusedRCHints, "# Edit "+v.Origin)
+			}
 		case model.DialStatusTimeout:
 			status = "timed out"
 		case model.DialStatusError:
@@ -50,10 +56,6 @@ func (TUNEnvConflictRule) Evaluate(snap model.Snapshot) []model.Finding {
 		ev := fmt.Sprintf("env:%s=%s (%s)", v.Key, v.Endpoint.DisplayURL(), status)
 		if v.Origin != "" {
 			ev += " <- " + v.Origin
-			if !seenRC[v.Origin] {
-				seenRC[v.Origin] = true
-				rcHints = append(rcHints, "# Edit "+v.Origin)
-			}
 		}
 		evidence = append(evidence, ev)
 	}
@@ -70,27 +72,24 @@ func (TUNEnvConflictRule) Evaluate(snap model.Snapshot) []model.Finding {
 		evidence = append([]string{fmt.Sprintf("tun:%s active", tunDesc)}, evidence...)
 	}
 
-	if anyRefused {
-		fixes := []string{"unset " + strings.Join(envKeys, " ")}
-		fixes = append(fixes, rcHints...)
+	if len(refusedKeys) > 0 {
+		fixes := []string{"unset " + strings.Join(refusedKeys, " ")}
+		fixes = append(fixes, refusedRCHints...)
 		return []model.Finding{{
 			RuleID:      "R002",
 			Severity:    model.SeverityConflict,
-			Title:       "TUN + Stale Env Split-Brain",
-			RootCause:   fmt.Sprintf("Active TUN mode (%s) is routing traffic, but Shell Env forces CLI tools into a closed proxy port (%s).", tunDesc, deadAddr),
+			Title:       "TUN + Stale Env Proxy Conflict",
+			RootCause:   fmt.Sprintf("Active TUN mode (%s) is routing traffic, while %s point(s) to a refused proxy port (%s).", tunDesc, strings.Join(refusedKeys, ", "), strings.Join(refusedAddrs, ", ")),
 			Evidence:    evidence,
 			FixCommands: fixes,
 		}}
 	}
 
-	fixes := []string{"# If using pure TUN mode without mixed HTTP/SOCKS port: unset " + strings.Join(envKeys, " ")}
-	fixes = append(fixes, rcHints...)
 	return []model.Finding{{
-		RuleID:      "R002",
-		Severity:    model.SeverityWarn,
-		Title:       "TUN + Env Dual-Path Split-Brain",
-		RootCause:   fmt.Sprintf("Active TUN mode (%s) and explicit Shell Env proxy are both set; if your proxy client disabled its local HTTP/SOCKS listener or uses Fake-IP DNS, CLI tools and browsers may take different paths.", tunDesc),
-		Evidence:    evidence,
-		FixCommands: fixes,
+		RuleID:    "R002",
+		Severity:  model.SeverityWarn,
+		Title:     "TUN + Explicit Env Dual-Path Coexistence",
+		RootCause: fmt.Sprintf("Active TUN mode (%s) and explicit Shell Env proxy variables coexist (potential dual-path configuration, not a confirmed split-brain failure: system/browser traffic may follow TUN while CLI tools follow explicit proxy env vars).", tunDesc),
+		Evidence:  evidence,
 	}}
 }

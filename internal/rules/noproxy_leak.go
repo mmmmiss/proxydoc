@@ -8,7 +8,7 @@ import (
 	"github.com/mmmmiss/proxydoc/internal/model"
 )
 
-// NoProxyLeakRule (R005) warns when explicit proxy env vars are active without loopback bypasses in NO_PROXY.
+// NoProxyLeakRule (R005) advises when explicit proxy env vars are set without complete loopback bypass entries.
 type NoProxyLeakRule struct{}
 
 func (NoProxyLeakRule) ID() string { return "R005" }
@@ -23,9 +23,60 @@ func (NoProxyLeakRule) Evaluate(snap model.Snapshot) []model.Finding {
 		return nil
 	}
 
-	combined := combineNoProxy(snap.ShellEnv.NoProxyLC, snap.ShellEnv.NoProxyUC, snap.ShellEnv.NoProxy)
-	tokens := parseNoProxyTokens(combined)
+	rawUC := strings.TrimSpace(snap.ShellEnv.NoProxyUC)
+	rawLC := strings.TrimSpace(snap.ShellEnv.NoProxyLC)
+	hasUC := rawUC != ""
+	hasLC := rawLC != ""
 
+	// Fallback if a caller only populated legacy NoProxy field.
+	if !hasUC && !hasLC && strings.TrimSpace(snap.ShellEnv.NoProxy) != "" {
+		rawUC = strings.TrimSpace(snap.ShellEnv.NoProxy)
+		hasUC = true
+	}
+
+	if !hasUC && !hasLC {
+		return []model.Finding{{
+			RuleID:      "R005",
+			Severity:    model.SeverityWarn,
+			Title:       "NO_PROXY Missing Loopback Bypass",
+			RootCause:   "Neither NO_PROXY nor no_proxy is set (configuration omission, not proof of an active leak). Clients differ in whether they bypass loopback automatically and in which variable case they read.",
+			Evidence:    []string{"NO_PROXY is unset", "no_proxy is unset"},
+			FixCommands: []string{`export NO_PROXY="localhost,127.0.0.1,::1"`},
+		}}
+	}
+
+	var evidence []string
+	var fixes []string
+
+	if hasUC {
+		if missingUC := missingLoopbackTokens(rawUC); len(missingUC) > 0 {
+			evidence = append(evidence, fmt.Sprintf("NO_PROXY=%q is missing: %s", rawUC, strings.Join(missingUC, ", ")))
+			fixes = append(fixes, fmt.Sprintf("export NO_PROXY=%q", buildNoProxyValue(rawUC, missingUC)))
+		}
+	}
+	if hasLC {
+		if missingLC := missingLoopbackTokens(rawLC); len(missingLC) > 0 {
+			evidence = append(evidence, fmt.Sprintf("no_proxy=%q is missing: %s", rawLC, strings.Join(missingLC, ", ")))
+			fixes = append(fixes, fmt.Sprintf("export no_proxy=%q", buildNoProxyValue(rawLC, missingLC)))
+		}
+	}
+
+	if len(evidence) == 0 {
+		return nil
+	}
+
+	return []model.Finding{{
+		RuleID:      "R005",
+		Severity:    model.SeverityWarn,
+		Title:       "NO_PROXY Missing Loopback Bypass",
+		RootCause:   "Loopback bypass entries are missing in the configured NO_PROXY/no_proxy variable(s) (configuration omission, not proof of an active leak). Clients differ in automatic loopback bypass behavior and uppercase vs lowercase precedence.",
+		Evidence:    evidence,
+		FixCommands: fixes,
+	}}
+}
+
+func missingLoopbackTokens(val string) []string {
+	tokens := parseNoProxyTokens(val)
 	if tokens["*"] {
 		return nil
 	}
@@ -44,43 +95,7 @@ func (NoProxyLeakRule) Evaluate(snap model.Snapshot) []model.Finding {
 	if !hasIPv6Loop {
 		missing = append(missing, "::1")
 	}
-
-	if len(missing) == 0 {
-		return nil
-	}
-
-	var evidence []string
-	if combined == "" {
-		evidence = append(evidence, "NO_PROXY/no_proxy is unset")
-	} else {
-		evidence = append(evidence, fmt.Sprintf("NO_PROXY=%q is missing: %s", combined, strings.Join(missing, ", ")))
-	}
-
-	newVal := buildNoProxyValue(combined, missing)
-	fixes := buildNoProxyFixes(snap.ShellEnv, newVal)
-	return []model.Finding{{
-		RuleID:      "R005",
-		Severity:    model.SeverityWarn,
-		Title:       "NO_PROXY Loopback Leak",
-		RootCause:   "Localhost addresses are missing from NO_PROXY; tools that do not automatically bypass loopback may route requests to local dev servers, databases, or local LLM servers (Ollama/vLLM) through the proxy.",
-		Evidence:    evidence,
-		FixCommands: fixes,
-	}}
-}
-
-func buildNoProxyFixes(se *model.ShellEnvData, newVal string) []string {
-	hasLC := strings.TrimSpace(se.NoProxyLC) != ""
-	hasUC := strings.TrimSpace(se.NoProxyUC) != ""
-	if hasLC && !hasUC {
-		return []string{fmt.Sprintf("export no_proxy=%q", newVal)}
-	}
-	if hasLC && hasUC {
-		return []string{
-			fmt.Sprintf("export NO_PROXY=%q", newVal),
-			fmt.Sprintf("export no_proxy=%q", newVal),
-		}
-	}
-	return []string{fmt.Sprintf("export NO_PROXY=%q", newVal)}
+	return missing
 }
 
 func cidrCoversAddr(tokens map[string]bool, target netip.Addr) bool {
@@ -93,25 +108,6 @@ func cidrCoversAddr(tokens map[string]bool, target netip.Addr) bool {
 		}
 	}
 	return false
-}
-
-func combineNoProxy(vals ...string) string {
-	seen := make(map[string]bool)
-	var out []string
-	for _, v := range vals {
-		for _, part := range strings.Split(v, ",") {
-			t := strings.TrimSpace(part)
-			if t == "" {
-				continue
-			}
-			low := strings.ToLower(t)
-			if !seen[low] {
-				seen[low] = true
-				out = append(out, t)
-			}
-		}
-	}
-	return strings.Join(out, ",")
 }
 
 func parseNoProxyTokens(val string) map[string]bool {

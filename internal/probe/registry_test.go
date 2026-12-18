@@ -22,7 +22,7 @@ func TestCollect_ConcurrentAndDialClassification(t *testing.T) {
 		Stdout: loadFixture(t, "macos_netstat_clean.txt"),
 	}
 	runner.Binaries["git"] = "/usr/bin/git"
-	runner.Commands[`git config --show-origin --show-scope --get-regexp ^(http|https)(\..+)?\.proxy$`] = sys.CmdResult{
+	runner.Commands[`git config -z --show-origin --show-scope --get-regexp ^(http|https)(\..+)?\.proxy$`] = sys.CmdResult{
 		ExitCode: 1,
 	}
 

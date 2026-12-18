@@ -26,106 +26,228 @@ func TestEvaluate_CleanState(t *testing.T) {
 	}
 }
 
-func TestEvaluate_MultiConflictSplitBrainNoDuplicateR001(t *testing.T) {
-	epDead7890 := model.ParseProxyEndpoint("http://127.0.0.1:7890", "env:ALL_PROXY", "~/.zshrc:42")
-	epDead7890.Reachable = boolPtr(false)
-	epDead7890.DialStatus = model.DialStatusRefused
-	epDead7890.DialError = "connection refused"
-
-	epGitDead := model.ParseProxyEndpoint("http://127.0.0.1:1087", "git:http.proxy", "/Users/alice/.gitconfig")
-	epGitDead.Reachable = boolPtr(false)
-	epGitDead.DialStatus = model.DialStatusRefused
-	epGitDead.DialError = "connection refused"
-
-	snap := model.Snapshot{
-		SystemProxy: &model.SystemProxyData{Enabled: false},
-		TUNRoute: &model.TUNRouteData{
-			Active:         true,
-			FakeIPDetected: true,
-			FakeIPCIDR:     "198.18.0.0/15",
-			Interfaces:     []model.TUNInterface{{Name: "utun4", IPv4: "198.18.0.1", Up: true}},
-		},
-		ShellEnv: &model.ShellEnvData{
-			Endpoints: []model.ProxyEndpoint{epDead7890},
-			Vars: []model.EnvVarEntry{
-				{Key: "ALL_PROXY", Value: "http://127.0.0.1:7890", Endpoint: &epDead7890, Origin: "~/.zshrc:42"},
-			},
-		},
-		GitConfig: &model.GitConfigData{
-			Endpoints: []model.ProxyEndpoint{epGitDead},
-			Entries: []model.GitProxyEntry{
-				{Key: "http.proxy", Scope: "global", FilePath: "/Users/alice/.gitconfig", Endpoint: epGitDead},
-			},
-		},
+func TestEvaluate_R002AllCases(t *testing.T) {
+	tunActive := &model.TUNRouteData{
+		Active:         true,
+		FakeIPDetected: true,
+		FakeIPCIDR:     "198.18.0.0/15",
+		Interfaces:     []model.TUNInterface{{Name: "utun4", IPv4: "198.18.0.1", Up: true}},
 	}
 
-	findings, summary := Evaluate(snap, DefaultRules())
-	if summary.Status != model.SeverityConflict {
-		t.Fatalf("Status = %q, want CONFLICT", summary.Status)
-	}
-	// Expect R002 (CONFLICT), R004 (CONFLICT), R005 (WARN) without duplicate R001 for env/git
-	if summary.ConflictCount != 2 || summary.WarnCount != 1 {
-		t.Fatalf("unexpected counts: %+v (findings: %+v)", summary, findings)
-	}
-	sawWarn := false
-	for _, f := range findings {
-		if f.Severity == model.SeverityWarn {
-			sawWarn = true
-		} else if sawWarn && f.Severity == model.SeverityConflict {
-			t.Fatalf("expected all CONFLICTs sorted before WARNs")
+	makeEP := func(key, raw string, st model.DialStatus, origin string) model.EnvVarEntry {
+		ep := model.ParseProxyEndpoint(raw, "env:"+key, origin)
+		ep.DialStatus = st
+		switch st {
+		case model.DialStatusListening:
+			ep.Reachable = boolPtr(true)
+		case model.DialStatusRefused, model.DialStatusTimeout, model.DialStatusError:
+			ep.Reachable = boolPtr(false)
 		}
+		return model.EnvVarEntry{Key: key, Value: ep.Raw, Endpoint: &ep, Origin: origin}
 	}
+
+	t.Run("one refused and one listening only unsets refused", func(t *testing.T) {
+		vRefused := makeEP("ALL_PROXY", "http://127.0.0.1:1087", model.DialStatusRefused, "~/.zshrc:10")
+		vHealthy := makeEP("HTTP_PROXY", "http://127.0.0.1:7890", model.DialStatusListening, "~/.zshrc:11")
+		snap := model.Snapshot{
+			TUNRoute: tunActive,
+			ShellEnv: &model.ShellEnvData{
+				Endpoints: []model.ProxyEndpoint{*vRefused.Endpoint, *vHealthy.Endpoint},
+				Vars:      []model.EnvVarEntry{vRefused, vHealthy},
+				NoProxyUC: "localhost,127.0.0.1,::1",
+			},
+		}
+		findings, summary := Evaluate(snap, DefaultRules())
+		if summary.ConflictCount != 1 {
+			t.Fatalf("expected 1 conflict, got %+v (%+v)", summary, findings)
+		}
+		r002 := findings[0]
+		if r002.RuleID != "R002" || r002.Severity != model.SeverityConflict {
+			t.Fatalf("unexpected R002: %+v", r002)
+		}
+		fixes := strings.Join(r002.FixCommands, "\n")
+		if !strings.Contains(fixes, "unset ALL_PROXY") || strings.Contains(fixes, "HTTP_PROXY") {
+			t.Fatalf("R002 fix must only unset refused ALL_PROXY and never delete healthy HTTP_PROXY, got: %v", r002.FixCommands)
+		}
+		if !strings.Contains(fixes, "~/.zshrc:10") || strings.Contains(fixes, "~/.zshrc:11") {
+			t.Fatalf("R002 rc hint must only reference refused origin, got: %v", r002.FixCommands)
+		}
+	})
+
+	t.Run("all listening emits WARN dual-path coexistence without unset", func(t *testing.T) {
+		vHTTP := makeEP("HTTP_PROXY", "http://127.0.0.1:7890", model.DialStatusListening, "")
+		vSOCKS := makeEP("ALL_PROXY", "socks5://127.0.0.1:7891", model.DialStatusListening, "")
+		snap := model.Snapshot{
+			TUNRoute: tunActive,
+			ShellEnv: &model.ShellEnvData{
+				Endpoints: []model.ProxyEndpoint{*vHTTP.Endpoint, *vSOCKS.Endpoint},
+				Vars:      []model.EnvVarEntry{vHTTP, vSOCKS},
+				NoProxyUC: "localhost,127.0.0.1,::1",
+			},
+		}
+		findings, summary := Evaluate(snap, DefaultRules())
+		if summary.ConflictCount != 0 || summary.WarnCount != 1 {
+			t.Fatalf("expected 0 conflicts and 1 WARN, got %+v (%+v)", summary, findings)
+		}
+		r002 := findings[0]
+		if r002.Title != "TUN + Explicit Env Dual-Path Coexistence" || len(r002.FixCommands) != 0 {
+			t.Fatalf("healthy TUN + env must emit dual-path WARN with no unset FixCommands, got: %+v", r002)
+		}
+	})
+
+	t.Run("all refused unsets all refused", func(t *testing.T) {
+		v1 := makeEP("http_proxy", "http://127.0.0.1:1087", model.DialStatusRefused, "")
+		v2 := makeEP("https_proxy", "http://127.0.0.1:1087", model.DialStatusRefused, "")
+		snap := model.Snapshot{
+			TUNRoute: tunActive,
+			ShellEnv: &model.ShellEnvData{
+				Endpoints: []model.ProxyEndpoint{*v1.Endpoint, *v2.Endpoint},
+				Vars:      []model.EnvVarEntry{v1, v2},
+				NoProxyUC: "localhost,127.0.0.1,::1",
+			},
+		}
+		findings, _ := Evaluate(snap, DefaultRules())
+		if len(findings) != 1 || findings[0].FixCommands[0] != "unset http_proxy https_proxy" {
+			t.Fatalf("expected unset http_proxy https_proxy, got: %+v", findings)
+		}
+	})
+
+	t.Run("TUN active with no env proxy yields clean", func(t *testing.T) {
+		snap := model.Snapshot{
+			TUNRoute: tunActive,
+			ShellEnv: &model.ShellEnvData{},
+		}
+		findings, _ := Evaluate(snap, DefaultRules())
+		if len(findings) != 0 {
+			t.Fatalf("expected 0 findings, got: %+v", findings)
+		}
+	})
+
+	t.Run("TUN active with timeout error and unprobed never treated as refused", func(t *testing.T) {
+		vTimeout := makeEP("http_proxy", "http://127.0.0.1:7890", model.DialStatusTimeout, "")
+		vErr := makeEP("https_proxy", "http://127.0.0.1:7891", model.DialStatusError, "")
+		vRemote := makeEP("ALL_PROXY", "http://proxy.corp.internal:3128", model.DialStatusUnknown, "")
+		snap := model.Snapshot{
+			TUNRoute: tunActive,
+			ShellEnv: &model.ShellEnvData{
+				Endpoints: []model.ProxyEndpoint{*vTimeout.Endpoint, *vErr.Endpoint, *vRemote.Endpoint},
+				Vars:      []model.EnvVarEntry{vTimeout, vErr, vRemote},
+				NoProxyUC: "localhost,127.0.0.1,::1",
+			},
+		}
+		findings, summary := Evaluate(snap, DefaultRules())
+		if summary.ConflictCount != 0 {
+			t.Fatalf("timeout/error/unprobed must NEVER cause CONFLICT, got: %+v", findings)
+		}
+		var r002 model.Finding
+		for _, f := range findings {
+			if f.RuleID == "R002" {
+				r002 = f
+			}
+		}
+		if r002.RuleID != "R002" || r002.Severity != model.SeverityWarn || len(r002.FixCommands) != 0 {
+			t.Fatalf("expected R002 WARN with no unset FixCommands, got: %+v", r002)
+		}
+		ev := strings.Join(r002.Evidence, "\n")
+		if !strings.Contains(ev, "(timed out)") || !strings.Contains(ev, "(dial error)") || !strings.Contains(ev, "(not probed)") {
+			t.Fatalf("evidence did not distinguish timeout/error/not probed: %s", ev)
+		}
+	})
 }
 
-func TestEvaluate_DialTimeoutIsWarnNotConflict(t *testing.T) {
-	epTimeout := model.ParseProxyEndpoint("http://127.0.0.1:7890", "env:http_proxy", "")
-	epTimeout.Reachable = boolPtr(false)
-	epTimeout.DialStatus = model.DialStatusTimeout
-	epTimeout.DialError = "context deadline exceeded"
+func TestEvaluate_R005IndependentCaseAnalysis(t *testing.T) {
+	epAlive := model.ParseProxyEndpoint("http://127.0.0.1:7890", "env:http_proxy", "")
+	epAlive.Reachable = boolPtr(true)
+	epAlive.DialStatus = model.DialStatusListening
 
-	snap := model.Snapshot{
-		ShellEnv: &model.ShellEnvData{
-			Endpoints: []model.ProxyEndpoint{epTimeout},
-			Vars:      []model.EnvVarEntry{{Key: "http_proxy", Value: epTimeout.Raw, Endpoint: &epTimeout}},
-			NoProxy:   "localhost,127.0.0.1,::1",
-			NoProxyUC: "localhost,127.0.0.1,::1",
-		},
-	}
-
-	findings, summary := Evaluate(snap, DefaultRules())
-	if summary.ConflictCount != 0 || summary.WarnCount != 1 {
-		t.Fatalf("expected 0 conflicts and 1 timeout WARN, got summary=%+v findings=%+v", summary, findings)
-	}
-	if findings[0].RuleID != "R001" || findings[0].Title != "Proxy Port Timeout" {
-		t.Fatalf("unexpected finding: %+v", findings[0])
-	}
-}
-
-func TestEvaluate_RemoteProxyNeverLabeledListening(t *testing.T) {
-	epRemote := model.ParseProxyEndpoint("http://proxy.corp.internal:3128", "env:https_proxy", "")
-	// Reachable is nil (remote host not dialed)
-	snap := model.Snapshot{
-		TUNRoute: &model.TUNRouteData{Active: true, DefaultInterface: "utun4", DefaultViaTUN: true},
-		ShellEnv: &model.ShellEnvData{
-			Endpoints: []model.ProxyEndpoint{epRemote},
-			Vars:      []model.EnvVarEntry{{Key: "https_proxy", Value: epRemote.Raw, Endpoint: &epRemote}},
-			NoProxy:   "localhost,127.0.0.1,::1",
-			NoProxyUC: "localhost,127.0.0.1,::1",
-		},
+	runR005 := func(uc, lc string) []model.Finding {
+		var vars []model.EnvVarEntry
+		vars = append(vars, model.EnvVarEntry{Key: "http_proxy", Value: epAlive.Raw, Endpoint: &epAlive})
+		if lc != "" {
+			vars = append(vars, model.EnvVarEntry{Key: "no_proxy", Value: lc})
+		}
+		if uc != "" {
+			vars = append(vars, model.EnvVarEntry{Key: "NO_PROXY", Value: uc})
+		}
+		snap := model.Snapshot{
+			ShellEnv: &model.ShellEnvData{
+				Endpoints: []model.ProxyEndpoint{epAlive},
+				Vars:      vars,
+				NoProxyUC: uc,
+				NoProxyLC: lc,
+			},
+		}
+		return NoProxyLeakRule{}.Evaluate(snap)
 	}
 
-	findings, _ := Evaluate(snap, DefaultRules())
-	if len(findings) != 1 || findings[0].RuleID != "R002" {
-		t.Fatalf("expected R002 warn, got: %+v", findings)
-	}
-	joined := strings.Join(findings[0].Evidence, "\n")
-	if strings.Contains(joined, "(listening)") || !strings.Contains(joined, "(not probed)") {
-		t.Fatalf("remote proxy evidence fabricated listening status: %s", joined)
-	}
+	t.Run("uppercase only missing ::1", func(t *testing.T) {
+		f := runR005("localhost,127.0.0.1", "")
+		if len(f) != 1 || len(f[0].FixCommands) != 1 || f[0].FixCommands[0] != `export NO_PROXY="localhost,127.0.0.1,::1"` {
+			t.Fatalf("unexpected fix: %+v", f)
+		}
+	})
+
+	t.Run("lowercase only missing ::1", func(t *testing.T) {
+		f := runR005("", "localhost,127.0.0.1")
+		if len(f) != 1 || len(f[0].FixCommands) != 1 || f[0].FixCommands[0] != `export no_proxy="localhost,127.0.0.1,::1"` {
+			t.Fatalf("unexpected fix: %+v", f)
+		}
+	})
+
+	t.Run("both set with different unique entries preserved", func(t *testing.T) {
+		f := runR005("corp.internal,127.0.0.1", "dev.local,localhost")
+		if len(f) != 1 || len(f[0].FixCommands) != 2 {
+			t.Fatalf("expected 2 independent fixes, got: %+v", f)
+		}
+		if f[0].FixCommands[0] != `export NO_PROXY="corp.internal,127.0.0.1,localhost,::1"` {
+			t.Errorf("uppercase fix corrupted or dropped unique entry: %q", f[0].FixCommands[0])
+		}
+		if f[0].FixCommands[1] != `export no_proxy="dev.local,localhost,127.0.0.1,::1"` {
+			t.Errorf("lowercase fix corrupted or dropped unique entry: %q", f[0].FixCommands[1])
+		}
+	})
+
+	t.Run("split across cases must NOT be merged to pass", func(t *testing.T) {
+		// NO_PROXY has localhost,127.0.0.1 and no_proxy has ::1 — neither alone is complete!
+		f := runR005("localhost,127.0.0.1", "::1")
+		if len(f) != 1 {
+			t.Fatalf("expected R005 advisory when loopback entries are split across NO_PROXY and no_proxy, got: %+v", f)
+		}
+		if len(f[0].FixCommands) != 2 {
+			t.Fatalf("expected fixes for both incomplete variables, got: %v", f[0].FixCommands)
+		}
+	})
+
+	t.Run("127.0.0.0/8 satisfies 127.0.0.1", func(t *testing.T) {
+		if f := runR005("localhost,127.0.0.0/8,::1", ""); len(f) != 0 {
+			t.Fatalf("expected 127.0.0.0/8 to pass, got: %+v", f)
+		}
+	})
+
+	t.Run("IPv6 ::1 and [::1] satisfy ::1", func(t *testing.T) {
+		if f := runR005("localhost,127.0.0.1,[::1]", ""); len(f) != 0 {
+			t.Fatalf("expected [::1] to pass, got: %+v", f)
+		}
+	})
+
+	t.Run("wildcard * satisfies all", func(t *testing.T) {
+		if f := runR005("*", ""); len(f) != 0 {
+			t.Fatalf("expected * to pass, got: %+v", f)
+		}
+	})
+
+	t.Run("both unset and wording distinguishes omission from confirmed leak", func(t *testing.T) {
+		f := runR005("", "")
+		if len(f) != 1 || f[0].Severity != model.SeverityWarn {
+			t.Fatalf("expected WARN, got: %+v", f)
+		}
+		if !strings.Contains(f[0].RootCause, "not proof of an active leak") || !strings.Contains(f[0].RootCause, "Clients differ") {
+			t.Fatalf("RootCause wording should note configuration omission and client differences: %q", f[0].RootCause)
+		}
+	})
 }
 
 func TestEvaluate_CaseShadowingOrderAndSmartFix(t *testing.T) {
-	// Different order in no_proxy vs NO_PROXY must NOT trigger R003
 	epAlive := model.ParseProxyEndpoint("http://127.0.0.1:7890", "env:HTTP_PROXY", "")
 	epAlive.Reachable = boolPtr(true)
 	epAlive.DialStatus = model.DialStatusListening
@@ -141,17 +263,12 @@ func TestEvaluate_CaseShadowingOrderAndSmartFix(t *testing.T) {
 				{Key: "http_proxy", Value: epDead.Raw, Endpoint: &epDead, Origin: "~/.zshrc:10"},
 				{Key: "HTTP_PROXY", Value: epAlive.Raw, Endpoint: &epAlive},
 				{Key: "no_proxy", Value: "127.0.0.1, localhost, ::1"},
-				{Key: "NO_PROXY", Value: "localhost,127.0.0.1,[::1]"},
+				{Key: "NO_PROXY", Value: "localhost, 127.0.0.1, ::1"},
 			},
 			NoProxyLC: "127.0.0.1, localhost, ::1",
-			NoProxyUC: "localhost,127.0.0.1,[::1]",
-			NoProxy:   "localhost,127.0.0.1,[::1]",
+			NoProxyUC: "localhost, 127.0.0.1, ::1",
 		},
 	}
-
-	// Wait: [::1] vs ::1 in no_proxy is different unless normalized, let's test exact order equivalence:
-	snap.ShellEnv.Vars[3].Value = "localhost, 127.0.0.1, ::1"
-	snap.ShellEnv.NoProxyUC = "localhost, 127.0.0.1, ::1"
 
 	findings, _ := Evaluate(snap, DefaultRules())
 	var r003 []model.Finding
@@ -161,86 +278,46 @@ func TestEvaluate_CaseShadowingOrderAndSmartFix(t *testing.T) {
 		}
 	}
 	if len(r003) != 1 {
-		t.Fatalf("expected exactly 1 R003 (URL pair only, not order-only no_proxy), got: %+v", r003)
+		t.Fatalf("expected exactly 1 R003, got: %+v", r003)
 	}
 	if len(r003[0].FixCommands) == 0 || !strings.HasPrefix(r003[0].FixCommands[0], "unset http_proxy") {
-		t.Fatalf("expected smart fix to unset dead http_proxy and keep listening HTTP_PROXY, got: %v", r003[0].FixCommands)
+		t.Fatalf("expected smart fix to unset dead http_proxy, got: %v", r003[0].FixCommands)
 	}
 }
 
-func TestEvaluate_GitLocalhostEquivalenceAndIncludedFile(t *testing.T) {
+func TestEvaluate_GitOverridesDisabledAndWorktree(t *testing.T) {
 	epSys := model.ParseProxyEndpoint("http://127.0.0.1:7890", "sysproxy:http", "macOS scutil")
 	epSys.Reachable = boolPtr(true)
 	epSys.DialStatus = model.DialStatusListening
 
-	epGitMatch := model.ParseProxyEndpoint("http://localhost:7890", "git:http.proxy", "/Users/alice/.gitconfig")
-	epGitMatch.Reachable = boolPtr(true)
-	epGitMatch.DialStatus = model.DialStatusListening
+	epGitDead := model.ParseProxyEndpoint("http://127.0.0.1:1087", "git:http.proxy", "/Users/alice/.gitconfig")
+	epGitDead.Reachable = boolPtr(false)
+	epGitDead.DialStatus = model.DialStatusRefused
 
-	// localhost:7890 matches 127.0.0.1:7890 -> no R004 mismatch
+	// Earlier dead http.proxy disabled by later empty override -> no R004 conflict!
 	snap := model.Snapshot{
 		SystemProxy: &model.SystemProxyData{Enabled: true, Endpoints: []model.ProxyEndpoint{epSys}},
 		GitConfig: &model.GitConfigData{
-			Endpoints: []model.ProxyEndpoint{epGitMatch},
-			Entries:   []model.GitProxyEntry{{Key: "http.proxy", Scope: "global", FilePath: "/Users/alice/.gitconfig", Endpoint: epGitMatch}},
-		},
-	}
-	findings, _ := Evaluate(snap, DefaultRules())
-	if len(findings) != 0 {
-		t.Fatalf("expected localhost:7890 to match 127.0.0.1:7890, got: %+v", findings)
-	}
-
-	// Included gitconfig dead port -> fix uses --file
-	epGitDead := model.ParseProxyEndpoint("http://127.0.0.1:1087", "git:http.proxy", "/Users/alice/.gitconfig-work")
-	epGitDead.Reachable = boolPtr(false)
-	epGitDead.DialStatus = model.DialStatusRefused
-	snap = model.Snapshot{
-		GitConfig: &model.GitConfigData{
-			Endpoints: []model.ProxyEndpoint{epGitDead},
 			Entries: []model.GitProxyEntry{
-				{Key: "http.proxy", Scope: "global", FilePath: "/Users/alice/.gitconfig-work", IsIncluded: true, Endpoint: epGitDead},
+				{Key: "http.proxy", Scope: "global", FilePath: "/Users/alice/.gitconfig", Endpoint: epGitDead},
+				{Key: "http.proxy", Scope: "local", FilePath: "/Users/alice/repo/.git/config", Disabled: true},
 			},
 		},
 	}
-	findings, _ = Evaluate(snap, DefaultRules())
-	if len(findings) != 1 || !strings.Contains(findings[0].FixCommands[0], `git config --file "/Users/alice/.gitconfig-work" --unset http.proxy`) {
-		t.Fatalf("expected --file unset command for included gitconfig, got: %+v", findings)
+	if findings, _ := Evaluate(snap, DefaultRules()); len(findings) != 0 {
+		t.Fatalf("expected empty override to disable earlier dead http.proxy, got: %+v", findings)
 	}
-}
 
-func TestEvaluate_NoProxyCIDRWildcardAndLowercasePreservation(t *testing.T) {
-	epAlive := model.ParseProxyEndpoint("http://127.0.0.1:7890", "env:http_proxy", "")
-	epAlive.Reachable = boolPtr(true)
-	epAlive.DialStatus = model.DialStatusListening
-
-	// 127.0.0.0/8 satisfies 127.0.0.1
-	snap := model.Snapshot{
-		ShellEnv: &model.ShellEnvData{
-			Endpoints: []model.ProxyEndpoint{epAlive},
-			Vars:      []model.EnvVarEntry{{Key: "http_proxy", Value: epAlive.Raw, Endpoint: &epAlive}},
-			NoProxyUC: "localhost,127.0.0.0/8,::1",
-			NoProxy:   "localhost,127.0.0.0/8,::1",
+	// Worktree dead proxy -> uses --worktree
+	snap = model.Snapshot{
+		GitConfig: &model.GitConfigData{
+			Entries: []model.GitProxyEntry{
+				{Key: "http.proxy", Scope: "worktree", FilePath: "/Users/alice/repo/.git/worktrees/wt1/config.worktree", Endpoint: epGitDead},
+			},
 		},
 	}
 	findings, _ := Evaluate(snap, DefaultRules())
-	if len(findings) != 0 {
-		t.Fatalf("expected 127.0.0.0/8 to satisfy R005, got: %+v", findings)
-	}
-
-	// Wildcard * satisfies R005
-	snap.ShellEnv.NoProxyUC = "*"
-	snap.ShellEnv.NoProxy = "*"
-	findings, _ = Evaluate(snap, DefaultRules())
-	if len(findings) != 0 {
-		t.Fatalf("expected * to satisfy R005, got: %+v", findings)
-	}
-
-	// Lowercase-only no_proxy -> fix command must update lowercase no_proxy so it doesn't cause R003
-	snap.ShellEnv.NoProxyUC = ""
-	snap.ShellEnv.NoProxyLC = "localhost,127.0.0.1"
-	snap.ShellEnv.NoProxy = "localhost,127.0.0.1"
-	findings, _ = Evaluate(snap, DefaultRules())
-	if len(findings) != 1 || findings[0].FixCommands[0] != `export no_proxy="localhost,127.0.0.1,::1"` {
-		t.Fatalf("expected lowercase export no_proxy fix, got: %+v", findings)
+	if len(findings) != 1 || findings[0].FixCommands[0] != "git config --worktree --unset http.proxy" {
+		t.Fatalf("expected --worktree unset command, got: %+v", findings)
 	}
 }

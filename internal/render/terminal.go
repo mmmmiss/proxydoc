@@ -264,6 +264,10 @@ func formatGitConfigLayer(snap model.Snapshot) layerStatus {
 	var parts []string
 	anyDead, anyWarn := false, false
 	for _, e := range gc.Entries {
+		if e.Disabled {
+			parts = append(parts, fmt.Sprintf("%s=<disabled> ← %s", e.Key, e.FilePath))
+			continue
+		}
 		note, dead, warn := formatEndpointNote(e.Endpoint)
 		if dead {
 			anyDead = true

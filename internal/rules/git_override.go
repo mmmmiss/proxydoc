@@ -7,7 +7,7 @@ import (
 	"github.com/mmmmiss/proxydoc/internal/model"
 )
 
-// GitOverrideRule (R004) detects Git proxy configurations pointing to a dead port
+// GitOverrideRule (R004) detects effective Git proxy configurations pointing to a dead port
 // or silently overriding the active system proxy / TUN-only setup.
 type GitOverrideRule struct{}
 
@@ -18,8 +18,23 @@ func (GitOverrideRule) Evaluate(snap model.Snapshot) []model.Finding {
 		return nil
 	}
 
-	var findings []model.Finding
+	// Git applies last-wins precedence per key; an empty override disables earlier entries for that key.
+	effective := make(map[string]model.GitProxyEntry)
+	var keyOrder []string
 	for _, entry := range snap.GitConfig.Entries {
+		lk := strings.ToLower(entry.Key)
+		if _, seen := effective[lk]; !seen {
+			keyOrder = append(keyOrder, lk)
+		}
+		effective[lk] = entry
+	}
+
+	var findings []model.Finding
+	for _, lk := range keyOrder {
+		entry := effective[lk]
+		if entry.Disabled {
+			continue
+		}
 		ep := entry.Endpoint
 		st := effectiveDialStatus(ep)
 		if st == model.DialStatusRefused {
@@ -34,11 +49,9 @@ func (GitOverrideRule) Evaluate(snap model.Snapshot) []model.Finding {
 			continue
 		}
 		if st == model.DialStatusTimeout || st == model.DialStatusError {
-			// Surfaced as R001 timeout/error warning without calling it closed.
 			continue
 		}
 
-		// Listening or non-loopback: check whether it disagrees with active System Proxy or TUN-only mode.
 		if snap.SystemProxy != nil && snap.SystemProxy.Enabled {
 			if !matchesAnyEndpoint(ep, snap.SystemProxy.Endpoints) {
 				findings = append(findings, model.Finding{
@@ -94,6 +107,8 @@ func gitUnsetCommand(entry model.GitProxyEntry) string {
 	switch entry.Scope {
 	case "local":
 		scopeFlag = "--local"
+	case "worktree":
+		scopeFlag = "--worktree"
 	case "system":
 		scopeFlag = "--system"
 	}
