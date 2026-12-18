@@ -22,6 +22,8 @@ func (p SysProxyProbe) Run(ctx context.Context, s sys.System) Result {
 		return p.runDarwin(ctx, s)
 	case "linux":
 		return p.runLinux(ctx, s)
+	case "windows":
+		return p.runWindows(ctx, s)
 	default:
 		return Result{
 			Meta: model.ProbeResult{
@@ -262,6 +264,115 @@ func (p SysProxyProbe) runLinux(ctx context.Context, s sys.System) Result {
 			snap.SystemProxy = &data
 		},
 	}
+}
+
+func (p SysProxyProbe) runWindows(ctx context.Context, s sys.System) Result {
+	res := s.Runner.Run(ctx, "reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
+	if res.Err != nil || res.ExitCode != 0 {
+		detail := "reg query Internet Settings failed"
+		if res.Err != nil {
+			detail = fmt.Sprintf("reg query Internet Settings failed: %v", res.Err)
+		}
+		return Result{
+			Meta: model.ProbeResult{
+				Name:   p.Name(),
+				Status: model.ProbeStatusError,
+				Detail: detail,
+			},
+		}
+	}
+
+	data := parseWindowsRegProxy(res.Stdout)
+	return Result{
+		Meta: model.ProbeResult{
+			Name:   p.Name(),
+			Status: model.ProbeStatusOK,
+			Detail: formatSysProxyDetail(data),
+		},
+		Apply: func(snap *model.Snapshot) {
+			snap.SystemProxy = &data
+		},
+	}
+}
+
+func parseWindowsRegProxy(out string) model.SystemProxyData {
+	vals := make(map[string]string)
+	for _, rawLine := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "HKEY_") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		key := fields[0]
+		// Value begins after `REG_SZ` / `REG_DWORD` token (preserving any spaces in value).
+		regType := fields[1]
+		if !strings.HasPrefix(regType, "REG_") {
+			continue
+		}
+		idx := strings.Index(line, regType)
+		if idx == -1 {
+			continue
+		}
+		val := strings.TrimSpace(line[idx+len(regType):])
+		vals[key] = val
+	}
+
+	data := model.SystemProxyData{
+		Backend: "Windows WinINET",
+	}
+
+	if override := vals["ProxyOverride"]; override != "" {
+		for _, item := range strings.Split(override, ";") {
+			t := strings.TrimSpace(item)
+			if t != "" {
+				data.ExceptionsList = append(data.ExceptionsList, t)
+			}
+		}
+	}
+
+	if pac := strings.TrimSpace(vals["AutoConfigURL"]); pac != "" {
+		data.PACEnabled = true
+		data.PACURL = model.StripPACSecrets(pac)
+	}
+
+	proxyEnable := strings.ToLower(strings.TrimSpace(vals["ProxyEnable"]))
+	enabled := proxyEnable == "0x1" || proxyEnable == "1"
+	server := strings.TrimSpace(vals["ProxyServer"])
+	if enabled && server != "" {
+		if strings.Contains(server, "=") {
+			for _, part := range strings.Split(server, ";") {
+				proto, target, ok := strings.Cut(strings.TrimSpace(part), "=")
+				if !ok || strings.TrimSpace(target) == "" {
+					continue
+				}
+				proto = strings.ToLower(strings.TrimSpace(proto))
+				target = strings.TrimSpace(target)
+				scheme := "http"
+				source := "sysproxy:" + proto
+				if proto == "socks" {
+					scheme = "socks5"
+				}
+				raw := target
+				if !strings.Contains(raw, "://") {
+					raw = scheme + "://" + raw
+				}
+				data.Endpoints = append(data.Endpoints, model.ParseProxyEndpoint(raw, source, "Windows WinINET"))
+				data.Enabled = true
+			}
+		} else {
+			raw := server
+			if !strings.Contains(raw, "://") {
+				raw = "http://" + raw
+			}
+			data.Endpoints = append(data.Endpoints, model.ParseProxyEndpoint(raw, "sysproxy:http", "Windows WinINET"))
+			data.Enabled = true
+		}
+	}
+
+	return data
 }
 
 func isGNOMEFamilyDesktop(desk string) bool {

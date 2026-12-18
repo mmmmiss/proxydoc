@@ -41,6 +41,7 @@ func effectiveDialStatus(ep model.ProxyEndpoint) model.DialStatus {
 
 func (DeadPortRule) Evaluate(snap model.Snapshot) []model.Finding {
 	tunActive := snap.TUNRoute != nil && snap.TUNRoute.Active
+	isWSL2 := snap.TUNRoute != nil && snap.TUNRoute.IsWSL2
 
 	grouped := make(map[string][]deadEndpointRef)
 	var keys []string
@@ -53,10 +54,10 @@ func (DeadPortRule) Evaluate(snap model.Snapshot) []model.Finding {
 		if st == model.DialStatusUnknown || st == model.DialStatusListening {
 			return
 		}
-		// Avoid duplicate CONFLICT noise when R002 already owns TUN+env dead port
-		// or R004 already owns Git dead port (timeout/error still surfaced here as WARN).
+		// Avoid duplicate CONFLICT noise when R002 (TUN+env), R004 (Git), or R006 (WSL2)
+		// already owns the refused port with more specific remediation.
 		if st == model.DialStatusRefused {
-			if ref.envKey != "" && tunActive {
+			if ref.envKey != "" && (tunActive || isWSL2) {
 				return
 			}
 			if ref.gitEntry != nil {

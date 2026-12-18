@@ -262,6 +262,7 @@ type TUNRouteData struct {
 	FakeIPDetected     bool           `json:"fake_ip_detected"`
 	FakeIPCIDR         string         `json:"fake_ip_cidr,omitempty"`
 	SplitDefaultViaTUN bool           `json:"split_default_via_tun,omitempty"`
+	IsWSL2             bool           `json:"is_wsl2,omitempty"`
 }
 
 // EnvVarEntry records a single proxy-related environment variable and its traced RC origin.

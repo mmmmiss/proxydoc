@@ -182,13 +182,17 @@ func formatTUNLayer(snap model.Snapshot) layerStatus {
 		return layerStatus{icon: "–", color: ansiDim, text: "unavailable"}
 	}
 	if !tr.Active {
+		wslTag := ""
+		if tr.IsWSL2 {
+			wslTag = " · WSL2"
+		}
 		if len(tr.Interfaces) > 0 {
-			return layerStatus{icon: "✔", color: ansiGreen, text: fmt.Sprintf("inactive (%s present, non-default route)", tr.Interfaces[0].Name)}
+			return layerStatus{icon: "✔", color: ansiGreen, text: fmt.Sprintf("inactive (%s present, non-default route)%s", tr.Interfaces[0].Name, wslTag)}
 		}
 		if tr.DefaultInterface != "" {
-			return layerStatus{icon: "✔", color: ansiGreen, text: fmt.Sprintf("inactive (default via %s)", tr.DefaultInterface)}
+			return layerStatus{icon: "✔", color: ansiGreen, text: fmt.Sprintf("inactive (default via %s)%s", tr.DefaultInterface, wslTag)}
 		}
-		return layerStatus{icon: "✔", color: ansiGreen, text: "inactive"}
+		return layerStatus{icon: "✔", color: ansiGreen, text: "inactive" + wslTag}
 	}
 
 	iface := "tun"

@@ -132,8 +132,42 @@ func TestSysProxyProbe_LinuxGNOMENonGNOMEAndUseSameProxy(t *testing.T) {
 	}
 }
 
+func TestSysProxyProbe_WindowsWinINET(t *testing.T) {
+	s, runner, _, _, _ := sys.NewMockSystem("windows", "amd64")
+	runner.Commands[`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`] = sys.CmdResult{
+		Stdout: loadFixture(t, "windows_reg_proxy_enabled.txt"),
+	}
+
+	res := SysProxyProbe{}.Run(context.Background(), s)
+	if res.Meta.Status != model.ProbeStatusOK {
+		t.Fatalf("Status = %q, want ok (detail: %s)", res.Meta.Status, res.Meta.Detail)
+	}
+	var snap model.Snapshot
+	res.Apply(&snap)
+	if !snap.SystemProxy.Enabled || len(snap.SystemProxy.Endpoints) != 1 || snap.SystemProxy.Endpoints[0].Port != 7897 {
+		t.Fatalf("unexpected Windows proxy data: %+v", snap.SystemProxy)
+	}
+	if !snap.SystemProxy.PACEnabled || strings.Contains(snap.SystemProxy.PACURL, "secret123") || strings.Contains(snap.SystemProxy.PACURL, "user:pass") {
+		t.Fatalf("Windows PACURL leaked secrets: %q", snap.SystemProxy.PACURL)
+	}
+	if len(snap.SystemProxy.ExceptionsList) != 4 {
+		t.Fatalf("expected 4 ProxyOverride items, got %v", snap.SystemProxy.ExceptionsList)
+	}
+
+	// Per-protocol ProxyServer syntax
+	runner.Commands[`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`] = sys.CmdResult{
+		Stdout: loadFixture(t, "windows_reg_proxy_perproto.txt"),
+	}
+	res = SysProxyProbe{}.Run(context.Background(), s)
+	snap = model.Snapshot{}
+	res.Apply(&snap)
+	if len(snap.SystemProxy.Endpoints) != 3 || snap.SystemProxy.Endpoints[2].Scheme != "socks5" {
+		t.Fatalf("unexpected per-protocol Windows endpoints: %+v", snap.SystemProxy.Endpoints)
+	}
+}
+
 func TestSysProxyProbe_UnsupportedOS(t *testing.T) {
-	s, _, _, _, _ := sys.NewMockSystem("windows", "amd64")
+	s, _, _, _, _ := sys.NewMockSystem("freebsd", "amd64")
 	res := SysProxyProbe{}.Run(context.Background(), s)
 	if res.Meta.Status != model.ProbeStatusUnsupported {
 		t.Fatalf("Status = %q, want unsupported", res.Meta.Status)

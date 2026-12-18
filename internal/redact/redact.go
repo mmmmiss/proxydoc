@@ -85,6 +85,7 @@ func RedactReport(r model.Report, opts Options) model.Report {
 
 	if r.Snapshot.TUNRoute != nil {
 		tr := *r.Snapshot.TUNRoute
+		tr.DefaultInterface = redactIPToken(tr.DefaultInterface)
 		if tr.Interfaces != nil {
 			ifaces := make([]model.TUNInterface, len(tr.Interfaces))
 			for i, iface := range tr.Interfaces {

@@ -3,7 +3,9 @@ package probe
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/mmmmiss/proxydoc/internal/model"
@@ -21,6 +23,8 @@ func (p TUNRouteProbe) Run(ctx context.Context, s sys.System) Result {
 		return p.runDarwin(ctx, s)
 	case "linux":
 		return p.runLinux(ctx, s)
+	case "windows":
+		return p.runWindows(ctx, s)
 	default:
 		return Result{
 			Meta: model.ProbeResult{
@@ -222,6 +226,7 @@ func (p TUNRouteProbe) runLinux(ctx context.Context, s sys.System) Result {
 	}
 
 	data := parseLinuxTUNRoute(addrRes.Stdout, routeRes.Stdout)
+	data.IsWSL2 = detectWSL2(s.FS)
 	return Result{
 		Meta: model.ProbeResult{
 			Name:   p.Name(),
@@ -232,6 +237,159 @@ func (p TUNRouteProbe) runLinux(ctx context.Context, s sys.System) Result {
 			snap.TUNRoute = &data
 		},
 	}
+}
+
+func detectWSL2(fs sys.FS) bool {
+	if fs == nil {
+		return false
+	}
+	b, err := fs.ReadFile("/proc/version")
+	if err != nil {
+		return false
+	}
+	low := strings.ToLower(string(b))
+	return strings.Contains(low, "microsoft") && (strings.Contains(low, "wsl2") || strings.Contains(low, "microsoft-standard"))
+}
+
+var winIfaceLineRe = regexp.MustCompile(`^\s*\d+\.\.\..*\.{3,}\s*(.+?)\s*$`)
+
+func (p TUNRouteProbe) runWindows(ctx context.Context, s sys.System) Result {
+	res := s.Runner.Run(ctx, "route", "print", "-4")
+	if res.Err != nil || res.ExitCode != 0 {
+		detail := "route print -4 failed"
+		if res.Err != nil {
+			detail = fmt.Sprintf("route print -4 failed: %v", res.Err)
+		}
+		return Result{
+			Meta: model.ProbeResult{
+				Name:   p.Name(),
+				Status: model.ProbeStatusError,
+				Detail: detail,
+			},
+		}
+	}
+
+	data := parseWindowsRoutePrint(res.Stdout)
+	return Result{
+		Meta: model.ProbeResult{
+			Name:   p.Name(),
+			Status: model.ProbeStatusOK,
+			Detail: formatTUNDetail(data),
+		},
+		Apply: func(snap *model.Snapshot) {
+			snap.TUNRoute = &data
+		},
+	}
+}
+
+func parseWindowsRoutePrint(out string) model.TUNRouteData {
+	data := model.TUNRouteData{}
+
+	var tunAdapterName string
+	for _, rawLine := range strings.Split(out, "\n") {
+		if m := winIfaceLineRe.FindStringSubmatch(rawLine); m != nil {
+			name := strings.TrimSpace(m[1])
+			if isWindowsProxyTUNAdapter(name) && tunAdapterName == "" {
+				tunAdapterName = name
+			}
+		}
+	}
+
+	bestMetric := -1
+	bestDefaultIP := ""
+	var splitLowIP, splitHighIP string
+
+	for _, rawLine := range strings.Split(out, "\n") {
+		fields := strings.Fields(rawLine)
+		if len(fields) < 5 {
+			continue
+		}
+		dest, mask, ifaceIP, metricStr := fields[0], fields[1], fields[3], fields[4]
+		if _, err := netip.ParseAddr(dest); err != nil {
+			continue
+		}
+		if _, err := netip.ParseAddr(mask); err != nil {
+			continue
+		}
+		if _, err := netip.ParseAddr(ifaceIP); err != nil {
+			continue
+		}
+		metric, err := strconv.Atoi(metricStr)
+		if err != nil {
+			continue
+		}
+
+		if dest == "0.0.0.0" && mask == "0.0.0.0" {
+			if bestMetric == -1 || metric < bestMetric {
+				bestMetric = metric
+				bestDefaultIP = ifaceIP
+			}
+		}
+		if dest == "0.0.0.0" && mask == "128.0.0.0" {
+			splitLowIP = ifaceIP
+		}
+		if dest == "128.0.0.0" && mask == "128.0.0.0" {
+			splitHighIP = ifaceIP
+		}
+		if isFakeIPPrefix(dest) {
+			data.FakeIPDetected = true
+			if mask == "255.254.0.0" {
+				data.FakeIPCIDR = "198.18.0.0/15"
+			} else if mask == "255.255.0.0" {
+				data.FakeIPCIDR = "198.18.0.0/16"
+			} else if data.FakeIPCIDR == "" {
+				data.FakeIPCIDR = dest
+			}
+		}
+	}
+
+	if bestDefaultIP != "" {
+		data.DefaultInterface = bestDefaultIP
+		if isFakeIPPrefix(bestDefaultIP) {
+			data.DefaultViaTUN = true
+			data.FakeIPDetected = true
+			if data.FakeIPCIDR == "" {
+				data.FakeIPCIDR = "198.18.0.0/15"
+			}
+		}
+	}
+
+	if splitLowIP != "" && splitLowIP == splitHighIP && (isFakeIPPrefix(splitLowIP) || tunAdapterName != "") {
+		data.SplitDefaultViaTUN = true
+		data.DefaultViaTUN = true
+		data.DefaultInterface = splitLowIP
+	}
+
+	if (data.DefaultViaTUN || data.FakeIPDetected) && tunAdapterName != "" {
+		ip := bestDefaultIP
+		if splitLowIP != "" {
+			ip = splitLowIP
+		}
+		data.Interfaces = append(data.Interfaces, model.TUNInterface{
+			Name: tunAdapterName,
+			IPv4: ip,
+			Up:   true,
+		})
+	} else if data.DefaultViaTUN && bestDefaultIP != "" {
+		data.Interfaces = append(data.Interfaces, model.TUNInterface{
+			Name: "wintun",
+			IPv4: bestDefaultIP,
+			Up:   true,
+		})
+	}
+
+	data.Active = data.DefaultViaTUN || data.FakeIPDetected
+	return data
+}
+
+func isWindowsProxyTUNAdapter(name string) bool {
+	low := strings.ToLower(name)
+	for _, kw := range []string{"wintun", "meta", "mihomo", "clash", "sing-box", "singbox", "flclash", "nekobox"} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseLinuxTUNRoute(addrOut, routeOut string) model.TUNRouteData {

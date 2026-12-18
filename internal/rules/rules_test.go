@@ -324,3 +324,36 @@ func TestEvaluate_GitOverridesDisabledAndWorktree(t *testing.T) {
 		t.Fatalf("expected --worktree unset command, got: %+v", findings)
 	}
 }
+
+func TestEvaluate_R006WSLLoopbackIsolated(t *testing.T) {
+	epRefused := model.ParseProxyEndpoint("http://127.0.0.1:7890", "env:http_proxy", "~/.bashrc:15")
+	epRefused.Reachable = boolPtr(false)
+	epRefused.DialStatus = model.DialStatusRefused
+
+	// Inside WSL2 with refused loopback env proxy -> triggers R006 (and does NOT duplicate R001)
+	snap := model.Snapshot{
+		TUNRoute: &model.TUNRouteData{Active: false, IsWSL2: true, DefaultInterface: "eth0"},
+		ShellEnv: &model.ShellEnvData{
+			Endpoints: []model.ProxyEndpoint{epRefused},
+			Vars:      []model.EnvVarEntry{{Key: "http_proxy", Value: epRefused.Raw, Endpoint: &epRefused, Origin: "~/.bashrc:15"}},
+			NoProxyUC: "localhost,127.0.0.1,::1",
+		},
+	}
+	findings, summary := Evaluate(snap, DefaultRules())
+	if summary.ConflictCount != 1 || findings[0].RuleID != "R006" {
+		t.Fatalf("expected single R006 conflict inside WSL2, got summary=%+v findings=%+v", summary, findings)
+	}
+	if !strings.Contains(findings[0].FixCommands[0], "networkingMode=mirrored") {
+		t.Fatalf("expected mirrored mode guidance in R006, got: %v", findings[0].FixCommands)
+	}
+
+	// Inside WSL2 with listening loopback proxy (mirrored mode working) -> no R006
+	epAlive := epRefused
+	epAlive.Reachable = boolPtr(true)
+	epAlive.DialStatus = model.DialStatusListening
+	snap.ShellEnv.Endpoints = []model.ProxyEndpoint{epAlive}
+	snap.ShellEnv.Vars[0].Endpoint = &epAlive
+	if findings, _ := Evaluate(snap, DefaultRules()); len(findings) != 0 {
+		t.Fatalf("expected 0 findings when WSL2 loopback proxy is listening, got: %+v", findings)
+	}
+}

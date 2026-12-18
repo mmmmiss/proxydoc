@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         go-version: ["1.23"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -23,6 +23,7 @@ jobs:
           cache: false
 
       - name: Check formatting
+        shell: bash
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -34,31 +35,44 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test with race detector
+      - name: Test with race detector (Unix)
+        if: runner.os != 'Windows'
         run: go test -race -cover ./...
 
-      - name: Build binary
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: go test -count=1 -cover ./...
+
+      - name: Build binary (Unix)
+        if: runner.os != 'Windows'
         run: go build -o bin/proxydoc ./cmd/proxydoc
 
+      - name: Build binary (Windows)
+        if: runner.os == 'Windows'
+        run: go build -o bin/proxydoc.exe ./cmd/proxydoc
+
       - name: Native smoke test
+        shell: bash
         run: |
-          python3 - <<'PY'
+          if [ -n "${WINDIR:-}" ]; then PY_BIN=python; else PY_BIN=python3; fi
+          "$PY_BIN" - <<'PY'
           import json
           import os
+          import platform
           import socket
           import subprocess
 
-          proxy_keys = [
-              "http_proxy", "HTTP_PROXY",
-              "https_proxy", "HTTPS_PROXY",
-              "all_proxy", "ALL_PROXY",
-              "no_proxy", "NO_PROXY",
-          ]
+          is_win = platform.system() == "Windows"
+          bin_path = "./bin/proxydoc.exe" if is_win else "./bin/proxydoc"
+          timeout_args = ["--timeout", "3s"] if is_win else []
+          proxy_keys = {
+              "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+          }
 
-          # 1. Isolated clean-env smoke test (no runner proxy vars, no runner mutation)
-          clean_env = {k: v for k, v in os.environ.items() if k not in proxy_keys}
+          # 1. Isolated clean-env smoke test (strip proxy vars case-insensitively)
+          clean_env = {k: v for k, v in os.environ.items() if k.lower() not in proxy_keys}
           res_clean = subprocess.run(
-              ["./bin/proxydoc", "--json", "--redact"],
+              [bin_path, "--json", "--redact", *timeout_args],
               env=clean_env,
               capture_output=True,
               text=True,
@@ -68,7 +82,7 @@ jobs:
           assert res_clean.stderr == "", f"clean smoke unexpected stderr: {res_clean.stderr}"
           clean_data = json.loads(res_clean.stdout)
           assert clean_data["redacted"] is True
-          assert clean_data["os"] in ("linux", "darwin")
+          assert clean_data["os"] in ("linux", "darwin", "windows")
           for probe_name in ("sysproxy", "tunroute", "shellenv", "gitconfig"):
               assert probe_name in clean_data["snapshot"]["probes"], f"missing probe {probe_name}"
 
@@ -82,7 +96,7 @@ jobs:
           cred_env["HTTP_PROXY"] = f"http://smoke_user:smoke_secret_99@127.0.0.1:{closed_port}"
 
           res_cred = subprocess.run(
-              ["./bin/proxydoc", "--json", "--redact"],
+              [bin_path, "--json", "--redact", *timeout_args],
               env=cred_env,
               capture_output=True,
               text=True,
@@ -99,7 +113,7 @@ jobs:
           assert cred_data["summary"]["conflict_count"] >= 1
 
           vars_list = cred_data["snapshot"]["shell_env"]["vars"]
-          matched_vars = [v for v in vars_list if v["key"] == "HTTP_PROXY"]
+          matched_vars = [v for v in vars_list if v["key"].upper() == "HTTP_PROXY"]
           assert len(matched_vars) == 1, f"HTTP_PROXY missing from snapshot.shell_env.vars: {vars_list}"
           ep = matched_vars[0]["endpoint"]
           assert ep["host"] == "127.0.0.1", f"unexpected endpoint host: {ep}"
@@ -110,11 +124,11 @@ jobs:
 
           conflicts = [f for f in cred_data["findings"] if f["severity"] == "CONFLICT"]
           assert any(
-              f["rule_id"] in ("R001", "R002") and f"127.0.0.1:{closed_port}" in json.dumps(f)
+              f["rule_id"] in ("R001", "R002", "R006") and f"127.0.0.1:{closed_port}" in json.dumps(f)
               for f in conflicts
           ), f"expected CONFLICT finding for 127.0.0.1:{closed_port}, got: {conflicts}"
 
-          print(f"Clean smoke exit={res_clean.returncode}; Cred smoke exit={res_cred.returncode}")
+          print(f"OS={cred_data['os']} Clean exit={res_clean.returncode}; Cred exit={res_cred.returncode}")
           print(f"Verified HTTP_PROXY 127.0.0.1:{closed_port} dial_status={ep['dial_status']} conflict_rules={[f['rule_id'] for f in conflicts]}")
           print("Native smoke tests passed cleanly.")
           PY

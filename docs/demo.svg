@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="470" viewBox="0 0 880 470" role="img" aria-label="proxydoc terminal diagnosis example">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#161b22"/>
+      <stop offset="100%" stop-color="#0d1117"/>
+    </linearGradient>
+    <style>
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 13.5px; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12.5px; fill: #8b949e; }
+      .bold { font-weight: 700; }
+      .fg { fill: #e6edf3; }
+      .dim { fill: #8b949e; }
+      .green { fill: #3fb950; }
+      .red { fill: #f85149; }
+      .yellow { fill: #d29922; }
+      .cyan { fill: #58a6ff; }
+    </style>
+  </defs>
+
+  <!-- Window Frame -->
+  <rect x="4" y="4" width="872" height="462" rx="12" fill="url(#bg)" stroke="#30363d" stroke-width="1.5"/>
+  <!-- Title Bar -->
+  <path d="M4 16 Q4 4 16 4 L864 4 Q876 4 876 16 L876 38 L4 38 Z" fill="#161b22"/>
+  <line x1="4" y1="38" x2="876" y2="38" stroke="#30363d" stroke-width="1"/>
+  <circle cx="26" cy="21" r="6" fill="#ff5f56"/>
+  <circle cx="46" cy="21" r="6" fill="#ffbd2e"/>
+  <circle cx="66" cy="21" r="6" fill="#27c93f"/>
+  <text x="440" y="25" text-anchor="middle" class="title">proxydoc — simulated macOS split-brain example (offline)</text>
+
+  <!-- Prompt & Header -->
+  <text x="24" y="66" class="mono"><tspan class="green bold">$</tspan><tspan class="fg"> proxydoc</tspan></text>
+  <text x="24" y="92" class="mono"><tspan class="fg bold">proxydoc v0.1.0</tspan><tspan class="dim">  (darwin/arm64 · 48ms · offline)</tspan></text>
+
+  <!-- LAYER MATRIX -->
+  <text x="24" y="126" class="mono fg bold">LAYER MATRIX</text>
+  <text x="36" y="150" class="mono"><tspan class="green">✔</tspan><tspan class="fg"> System Proxy   disabled (macOS scutil)</tspan></text>
+  <text x="36" y="172" class="mono"><tspan class="green">✔</tspan><tspan class="fg"> TUN / Route    utun4 active · Fake-IP 198.18.0.0/15, default route</tspan></text>
+  <text x="36" y="194" class="mono"><tspan class="red">✖</tspan><tspan class="fg"> Shell Env      ALL_PROXY=http://127.0.0.1:7890 (port closed)  </tspan><tspan class="dim">← ~/.zshrc:42</tspan></text>
+  <text x="36" y="216" class="mono"><tspan class="red">✖</tspan><tspan class="fg"> Git Config     http.proxy=http://127.0.0.1:1087 (port closed) </tspan><tspan class="dim">← ~/.gitconfig</tspan></text>
+
+  <!-- DIAGNOSIS -->
+  <text x="24" y="252" class="mono"><tspan class="fg bold">DIAGNOSIS</tspan><tspan class="dim"> (2 conflicts, 1 warning)</tspan></text>
+
+  <!-- Finding 1 -->
+  <text x="36" y="280" class="mono"><tspan class="red bold">[CONFLICT]</tspan><tspan class="fg bold"> R002 · TUN + Stale Env Proxy Conflict</tspan></text>
+  <text x="52" y="300" class="mono"><tspan class="dim">Why:</tspan><tspan class="fg"> Active TUN mode (utun4) is routing traffic, while ALL_PROXY points to refused 127.0.0.1:7890.</tspan></text>
+  <text x="52" y="320" class="mono"><tspan class="cyan">Fix:</tspan><tspan class="fg"> unset ALL_PROXY   </tspan><tspan class="dim"># Edit ~/.zshrc:42</tspan></text>
+
+  <!-- Finding 2 -->
+  <text x="36" y="352" class="mono"><tspan class="red bold">[CONFLICT]</tspan><tspan class="fg bold"> R004 · Git Silent Proxy Override</tspan></text>
+  <text x="52" y="372" class="mono"><tspan class="dim">Why:</tspan><tspan class="fg"> ~/.gitconfig overrides network routing with a closed proxy (127.0.0.1:1087).</tspan></text>
+  <text x="52" y="392" class="mono"><tspan class="cyan">Fix:</tspan><tspan class="fg"> git config --global --unset http.proxy</tspan></text>
+
+  <!-- Finding 3 -->
+  <text x="36" y="424" class="mono"><tspan class="yellow bold">[WARN]</tspan><tspan class="fg bold"> R005 · NO_PROXY Missing Loopback Bypass</tspan></text>
+  <text x="52" y="444" class="mono"><tspan class="cyan">Fix:</tspan><tspan class="fg"> export NO_PROXY='localhost,127.0.0.1,::1'  </tspan><tspan class="dim"># Tip: proxydoc --redact for safe issue reports</tspan></text>
+</svg>

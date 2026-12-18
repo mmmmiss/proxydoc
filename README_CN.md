@@ -2,7 +2,7 @@
 
 # proxydoc
 
-**离线、零 AI 依赖、确定性的代理与 TUN 配置诊断工具 —— 排查 macOS / Linux 开发环境网络脑裂。**
+**离线、零 AI 依赖、确定性的代理与 TUN 配置诊断工具 —— 全面覆盖 macOS / Linux / Windows / WSL2 开发环境网络脑裂排查。**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml/badge.svg)](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml)
@@ -15,43 +15,17 @@
 
 ---
 
-<!-- TODO: Drag demo.mp4 here -->
+<div align="center">
+  <img src="docs/demo.svg" alt="proxydoc 模拟诊断场景示例" width="820" />
+</div>
 
-> **模拟诊断场景示例**（macOS TUN 与残留环境变量冲突示例输出，非 CI 实测输出）：
-
-```text
-proxydoc v0.1.0  (darwin/arm64 · 48ms · offline)
-
-LAYER MATRIX
-  ✔ System Proxy   disabled (macOS scutil)
-  ✔ TUN / Route    utun4 active · Fake-IP 198.18.0.0/15, default route
-  ✖ Shell Env      ALL_PROXY=http://127.0.0.1:7890 (port closed)  ← ~/.zshrc:42
-  ✖ Git Config     http.proxy=http://127.0.0.1:1087 (port closed) ← ~/.gitconfig
-
-DIAGNOSIS (2 conflicts, 1 warning)
-
-  [CONFLICT] R002 · TUN + Stale Env Proxy Conflict
-    Why: Active TUN mode (utun4) is routing traffic, while ALL_PROXY point(s) to a refused proxy port (127.0.0.1:7890).
-    Fix: unset ALL_PROXY
-         # Edit ~/.zshrc:42
-
-  [CONFLICT] R004 · Git Silent Proxy Override
-    Why: ~/.gitconfig overrides network routing with a closed proxy (127.0.0.1:1087).
-    Fix: git config --global --unset http.proxy
-
-  [WARN] R005 · NO_PROXY Missing Loopback Bypass
-    Why: Neither NO_PROXY nor no_proxy is set (configuration omission, not proof of an active leak). Clients differ in whether they bypass loopback automatically and in which variable case they read.
-    Fix: export NO_PROXY='localhost,127.0.0.1,::1'
-         export no_proxy='localhost,127.0.0.1,::1'
-
-Tip: Run `proxydoc --redact` to generate a safe report for GitHub Issues / forums.
-```
+> *以上为模拟诊断场景示例（macOS TUN 与残留环境变量冲突展示，非 CI 实测输出）。*
 
 ---
 
 ## 为什么需要 `proxydoc`？
 
-浏览器能上 Google，终端 `curl` / `git` 却连不上？开启了 TUN 模式 + Fake-IP，结果半年前留在 `~/.zshrc` 或 `~/.gitconfig` 里的旧端口 `1087`/`7890` 把命令行工具全拦死了？
+浏览器能上 Google，终端 `curl` / `git` 却连不上？开启了 TUN 模式 + Fake-IP，结果半年前留在 `~/.zshrc` 或 `~/.gitconfig` 里的旧端口 `1087`/`7890` 把命令行工具全拦死了？或者在 WSL2 里配了 `127.0.0.1:7890` 死活连不上宿主机的 Clash / v2rayN？
 
 依赖云端大模型的 AI Agent Skill 在网络故障时往往首先失去连通性；而 `proxydoc` 编译为单一静态 Go 二进制文件，不依赖任何 AI 或外网服务：
 
@@ -67,45 +41,58 @@ Tip: Run `proxydoc --redact` to generate a safe report for GitHub Issues / forum
 
 ## 诊断边界说明
 
-- **本工具检查什么**：本地系统代理配置、本地 TUN 接口与路由表、Shell 代理环境变量与 RC 静态溯源、Git 代理配置，以及**仅针对本机回环地址端口的 TCP 监听探测**（默认超时 `300ms`）。
+- **本工具检查什么**：本地系统代理配置、本地 TUN 接口与路由表（含 WSL2 环境识别）、Shell 代理环境变量与 RC 静态溯源、Git 代理配置，以及**仅针对本机回环地址端口的 TCP 监听探测**（默认超时 `300ms`；Windows 排查未监听端口时可搭配 `--timeout 2s`）。
 - **本工具不检查什么**：不探测远程上游代理服务器、不做公网域名解析测试、不做远程 HTTP/TLS 连通性测试；绝不修改任何用户配置文件。
 
 ---
 
 ## 快速开始
 
+### macOS / Linux（一键安装 + SHA256 校验）
 ```bash
-# 通过 Go 安装
-go install github.com/mmmmiss/proxydoc/cmd/proxydoc@latest
-
-# 或从 GitHub Releases 下载预编译静态二进制文件后直接运行：
-proxydoc
+curl -fsSL https://raw.githubusercontent.com/mmmmiss/proxydoc/main/scripts/install.sh | sh
 ```
 
-常用参数：
-- `proxydoc --redact`：脱敏模式，遮蔽用户名、Home 路径、内网域名及非回环 IP，安全分享到社区论坛或 GitHub Issues（代理 URL 密码与 PAC Token 在所有模式下均无条件剥离）。
-- `proxydoc --json`：输出结构化 JSON（`0` 健康 / `2` 存在冲突 / `1` 运行错误）。
-- `proxydoc --markdown`：输出 Markdown 表格格式（默认自动脱敏，如需保留本地信息可加 `--raw`）。
-- `proxydoc --strict`：存在 `WARN` 时也返回退出码 `2`。
-- `proxydoc --no-color`：禁用 ANSI 颜色输出（也识别非空 `NO_COLOR` 环境变量）。
-- `proxydoc --timeout 300ms`：调整本机回环端口探测超时时间。
+### Windows PowerShell（一键安装 + SHA256 校验）
+```powershell
+irm https://raw.githubusercontent.com/mmmmiss/proxydoc/main/scripts/install.ps1 | iex
+```
+
+### 或通过 Go / GitHub Releases 安装
+```bash
+go install github.com/mmmmiss/proxydoc/cmd/proxydoc@latest
+```
+也可直接前往 [GitHub Releases](https://github.com/mmmmiss/proxydoc/releases) 下载 `darwin` / `linux` / `windows`（`amd64`/`arm64`）预编译静态包。
+
+### 常用命令
+```bash
+proxydoc                  # 本地彩色终端诊断报告
+proxydoc --redact         # 脱敏模式，安全贴到 V2EX / Linux.do / GitHub Issues
+proxydoc --json           # 结构化 JSON + 退出码（0 健康 / 2 冲突 / 1 错误）
+proxydoc --markdown       # Markdown 表格格式（默认自动脱敏，--raw 可保留本地信息）
+proxydoc --strict         # 存在 WARN 时也返回退出码 2
+proxydoc --timeout 2s     # 自定义回环端口探测超时时间
+```
 
 ---
 
 ## 检测维度与规则
 
 ### 4 层只读探测
-1. **系统代理（System Proxy）**：macOS `scutil --proxy`（仅解析顶层设置，不被 `__SCOPED__` 覆盖）/ Linux GNOME `gsettings`（非 GNOME 或无桌面环境自动优雅降级）。
-2. **TUN 与路由表（TUN / Route）**：macOS `ifconfig` + `netstat -rn -f inet`（自动过滤休眠 `utun0`/`utun1` 与 Tailscale 非默认隧道，识别 Fake-IP `198.18.0.0/15` 及 `0/1`+`128.0/1` 默认路由接管）/ Linux `ip -o addr show up` + `ip route show`。
-3. **Shell 环境变量（Shell Env）**：区分大小写检查 `http_proxy` / `HTTP_PROXY` / `https_proxy` / `HTTPS_PROXY` / `all_proxy` / `ALL_PROXY` / `no_proxy` / `NO_PROXY`，并静态扫描 `~/.zshrc`、`~/.bashrc` 等文件精确定位行号。
-4. **Git 配置（Git Config）**：通过 `git config -z --show-origin --show-scope` 精准解析系统/全局/仓库/worktree 级及 `include`、`includeIf` 引入的代理配置与空值禁用覆盖。
+| 探测层 | macOS | Linux / WSL2 | Windows |
+| --- | --- | --- | --- |
+| **系统代理** | `scutil --proxy`（顶层键值，不被 `__SCOPED__` 覆盖） | GNOME `gsettings`（非 GNOME/无桌面优雅降级） | WinINET 注册表（`HKCU\...\Internet Settings`） |
+| **TUN / 路由** | `ifconfig` + `netstat -rn -f inet`（过滤休眠 `utun` 与 Tailscale） | `ip -o addr show up` + `ip route show` + `/proc/version` WSL2 识别 | `route print -4`（按最低跃点数识别默认路由与 Wintun/Fake-IP） |
+| **Shell 环境变量** | 区分大小写检查 + `~/.zshrc`/`~/.bashrc` 静态行号溯源 | 同左 | 当前进程环境变量 |
+| **Git 配置** | `git config -z --show-origin --show-scope`（支持 `include`/`includeIf`/`worktree`/空值禁用） | 同左 | 同左 |
 
-### 5 条确定性规则
+### 6 条确定性规则
 - **R001（CONFLICT / WARN）**：本地回环代理端口拒绝连接（`CONFLICT`）或探测超时（`WARN`）。
 - **R002（CONFLICT / WARN）**：TUN 活跃且存在环境变量指向 `refused` 死端口时报 `CONFLICT`（仅建议卸载失效变量，不删正常代理）；若环境代理均正常则提示潜在双路径共存（`WARN`），不建议删除命令。
 - **R003（CONFLICT / WARN）**：大小写环境变量值不一致（如 `http_proxy` 与 `HTTP_PROXY` 冲突），自动优先保留监听端口。
 - **R004（CONFLICT / WARN）**：Git 有效代理配置指向死端口，或与系统代理/TUN 不一致（自动识别空值禁用覆盖及 `includeIf` `--file` 卸载命令）。
-- **R005（WARN）**：独立检查 `NO_PROXY` 与 `no_proxy` 是否缺少 `localhost`、`127.0.0.1`（含 `127.0.0.0/8`）或 `::1` 绕过配置，保留各自独有条目且不覆盖另一大小写变量；两者均未设置时同时给出 `NO_PROXY` 与 `no_proxy` 建议。
+- **R005（WARN）**：独立检查 `NO_PROXY` 与 `no_proxy` 是否缺少 `localhost`、`127.0.0.1`（含 `127.0.0.0/8`）或 `::1` 绕过配置，保留各自独有条目；两者均未设置时同时给出 `NO_PROXY` 与 `no_proxy` 建议。
+- **R006（CONFLICT）**：**WSL2 回环代理隔离** —— 在 WSL2 NAT 模式下，代理指向被拒绝的 `127.0.0.1`/`localhost` 时精准提示开启 `networkingMode=mirrored` 或指向宿主机网关 IP。
 
 ---
 
@@ -117,7 +104,7 @@ proxydoc
 
 ## 扩展与贡献
 
-新增工具链探测器（如 Docker、npm、uv/pip、SSH、Windows WinHTTP）只需在 `internal/probe/` 下新增一个约 50 行的独立文件与 Fixture 测试，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+新增工具链探测器（如 Docker、npm/pnpm、pip/uv、SSH、KDE Plasma）只需在 `internal/probe/` 下新增一个约 50 行的独立文件与 Fixture 测试。欢迎认领 [`good first issue`](https://github.com/mmmmiss/proxydoc/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) 并阅读 [CONTRIBUTING.md](CONTRIBUTING.md)！
 
 ## 许可证
 

@@ -12,7 +12,7 @@ type Rule interface {
 	Evaluate(snap model.Snapshot) []model.Finding
 }
 
-// DefaultRules returns the built-in conflict detection rules for v0.1.
+// DefaultRules returns the built-in conflict detection rules.
 func DefaultRules() []Rule {
 	return []Rule{
 		DeadPortRule{},
@@ -20,6 +20,7 @@ func DefaultRules() []Rule {
 		CaseShadowingRule{},
 		GitOverrideRule{},
 		NoProxyLeakRule{},
+		WSLLoopbackRule{},
 	}
 }
 

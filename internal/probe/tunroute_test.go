@@ -143,14 +143,51 @@ func TestTUNRouteProbe_Linux(t *testing.T) {
 		t.Fatalf("expected Linux split-default via tun0, got: %+v", snap.TUNRoute)
 	}
 
-	// Clean route
+	// Clean route + WSL2 detection
 	runner.Commands["ip route show"] = sys.CmdResult{
 		Stdout: loadFixture(t, "linux_ip_route_clean.txt"),
 	}
+	s.FS.(*sys.MockFS).Files["/proc/version"] = []byte("Linux version 5.15.153.1-microsoft-standard-WSL2 (root@build)")
 	res = TUNRouteProbe{}.Run(context.Background(), s)
 	snap = model.Snapshot{}
 	res.Apply(&snap)
 	if snap.TUNRoute.Active {
 		t.Fatalf("expected inactive TUN on clean Linux route: %+v", snap.TUNRoute)
+	}
+	if !snap.TUNRoute.IsWSL2 {
+		t.Fatalf("expected IsWSL2=true for microsoft-standard-WSL2 /proc/version")
+	}
+}
+
+func TestTUNRouteProbe_WindowsCleanAndFakeIP(t *testing.T) {
+	s, runner, _, _, _ := sys.NewMockSystem("windows", "amd64")
+	runner.Commands["route print -4"] = sys.CmdResult{
+		Stdout: loadFixture(t, "windows_route_clean.txt"),
+	}
+	res := TUNRouteProbe{}.Run(context.Background(), s)
+	if res.Meta.Status != model.ProbeStatusOK {
+		t.Fatalf("Windows clean Status = %q, want ok", res.Meta.Status)
+	}
+	var snap model.Snapshot
+	res.Apply(&snap)
+	if snap.TUNRoute.Active {
+		t.Fatalf("expected inactive TUN on clean Windows route with Radmin VPN: %+v", snap.TUNRoute)
+	}
+	if snap.TUNRoute.DefaultInterface != "10.11.60.6" {
+		t.Fatalf("expected lowest-metric default interface 10.11.60.6, got %q", snap.TUNRoute.DefaultInterface)
+	}
+
+	// Localized Chinese Windows route print with Meta Fake-IP TUN
+	runner.Commands["route print -4"] = sys.CmdResult{
+		Stdout: loadFixture(t, "windows_route_tun_fakeip.txt"),
+	}
+	res = TUNRouteProbe{}.Run(context.Background(), s)
+	snap = model.Snapshot{}
+	res.Apply(&snap)
+	if !snap.TUNRoute.Active || !snap.TUNRoute.DefaultViaTUN || !snap.TUNRoute.FakeIPDetected || snap.TUNRoute.FakeIPCIDR != "198.18.0.0/15" {
+		t.Fatalf("expected active Windows Fake-IP TUN, got: %+v", snap.TUNRoute)
+	}
+	if len(snap.TUNRoute.Interfaces) != 1 || snap.TUNRoute.Interfaces[0].Name != "Meta" {
+		t.Fatalf("expected Meta interface detected, got: %+v", snap.TUNRoute.Interfaces)
 	}
 }
