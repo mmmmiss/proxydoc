@@ -48,6 +48,11 @@
 
 ## 快速开始
 
+### Homebrew（macOS / Linux）
+```bash
+brew install mmmmiss/tap/proxydoc
+```
+
 ### macOS / Linux（一键安装 + SHA256 校验）
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mmmmiss/proxydoc/main/scripts/install.sh | sh
@@ -78,21 +83,23 @@ proxydoc --timeout 2s     # 自定义回环端口探测超时时间
 
 ## 检测维度与规则
 
-### 4 层只读探测
+### 5 层只读探测
 | 探测层 | macOS | Linux / WSL2 | Windows |
 | --- | --- | --- | --- |
 | **系统代理** | `scutil --proxy`（顶层键值，不被 `__SCOPED__` 覆盖） | GNOME `gsettings`（非 GNOME/无桌面优雅降级） | WinINET 注册表（`HKCU\...\Internet Settings`） |
 | **TUN / 路由** | `ifconfig` + `netstat -rn -f inet`（过滤休眠 `utun` 与 Tailscale） | `ip -o addr show up` + `ip route show` + `/proc/version` WSL2 识别 | `route print -4`（按最低跃点数识别默认路由与 Wintun/Fake-IP） |
 | **Shell 环境变量** | 区分大小写检查 + `~/.zshrc`/`~/.bashrc` 静态行号溯源 | 同左 | 当前进程环境变量 |
 | **Git 配置** | `git config -z --show-origin --show-scope`（支持 `include`/`includeIf`/`worktree`/空值禁用） | 同左 | 同左 |
+| **工具链配置** | `npm` / `pnpm`（`~/.npmrc`、`NPM_CONFIG_*`、pnpm `rc`）、Docker CLI（`~/.docker/config.json`）、`pip`（`pip.conf` / `pip.ini` / `PIP_PROXY`） | 同左 | 同左 |
 
-### 6 条确定性规则
+### 7 条确定性规则
 - **R001（CONFLICT / WARN）**：本地回环代理端口拒绝连接（`CONFLICT`）或探测超时（`WARN`）。
 - **R002（CONFLICT / WARN）**：TUN 活跃且存在环境变量指向 `refused` 死端口时报 `CONFLICT`（仅建议卸载失效变量，不删正常代理）；若环境代理均正常则提示潜在双路径共存（`WARN`），不建议删除命令。
 - **R003（CONFLICT / WARN）**：大小写环境变量值不一致（如 `http_proxy` 与 `HTTP_PROXY` 冲突），自动优先保留监听端口。
 - **R004（CONFLICT / WARN）**：Git 有效代理配置指向死端口，或与系统代理/TUN 不一致（自动识别空值禁用覆盖及 `includeIf` `--file` 卸载命令）。
 - **R005（WARN）**：独立检查 `NO_PROXY` 与 `no_proxy` 是否缺少 `localhost`、`127.0.0.1`（含 `127.0.0.0/8`）或 `::1` 绕过配置，保留各自独有条目；两者均未设置时同时给出 `NO_PROXY` 与 `no_proxy` 建议。
 - **R006（CONFLICT）**：**WSL2 回环代理隔离** —— 在 WSL2 NAT 模式下，代理指向被拒绝的 `127.0.0.1`/`localhost` 时精准提示开启 `networkingMode=mirrored` 或指向宿主机网关 IP。
+- **R007（CONFLICT / WARN）**：**工具链残留/静默代理覆盖** —— 检测 `npm`、`pnpm`、Docker CLI 与 `pip` 配置中的回环死端口（`CONFLICT`）以及与系统代理/TUN 不一致的覆盖项（`WARN`）。
 
 ---
 

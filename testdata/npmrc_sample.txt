@@ -1,0 +1,8 @@
+# Sample npm user config
+registry=https://registry.npmjs.org/
+proxy=http://alice:s3cr3t@127.0.0.1:7890
+https-proxy="http://127.0.0.1:7890"
+; commented-out proxy should be ignored
+; proxy=http://127.0.0.1:9999
+# disabled proxy value should be ignored
+proxy=null

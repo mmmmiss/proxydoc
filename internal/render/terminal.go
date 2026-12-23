@@ -41,6 +41,7 @@ func RenderTerminal(w io.Writer, r model.Report, noColor bool) error {
 	renderLayerRow(&b, c, "TUN / Route", formatTUNLayer(r.Snapshot))
 	renderLayerRow(&b, c, "Shell Env", formatShellEnvLayer(r.Snapshot))
 	renderLayerRow(&b, c, "Git Config", formatGitConfigLayer(r.Snapshot))
+	renderLayerRow(&b, c, "Toolchains", formatToolchainsLayer(r.Snapshot))
 
 	errProbes := erroredProbeNames(r.Snapshot)
 
@@ -281,6 +282,37 @@ func formatGitConfigLayer(snap model.Snapshot) layerStatus {
 		}
 		item := fmt.Sprintf("%s=%s%s ← %s", e.Key, e.Endpoint.DisplayURL(), note, e.FilePath)
 		parts = append(parts, item)
+	}
+	icon, color := "✔", ansiGreen
+	if anyDead {
+		icon, color = "✖", ansiRed
+	} else if anyWarn {
+		icon, color = "⚠", ansiYellow
+	}
+	return layerStatus{icon: icon, color: color, text: strings.Join(parts, "; ")}
+}
+
+func formatToolchainsLayer(snap model.Snapshot) layerStatus {
+	pr, ok := snap.Probes["toolchains"]
+	if ok && (pr.Status == model.ProbeStatusUnavailable || pr.Status == model.ProbeStatusError) {
+		return layerStatus{icon: "–", color: ansiDim, text: pr.Detail}
+	}
+	tc := snap.ToolConfig
+	if tc == nil || len(tc.Entries) == 0 {
+		return layerStatus{icon: "✔", color: ansiGreen, text: "none (npm, docker, pip)"}
+	}
+
+	var parts []string
+	anyDead, anyWarn := false, false
+	for _, e := range tc.Entries {
+		note, dead, warn := formatEndpointNote(e.Endpoint)
+		if dead {
+			anyDead = true
+		}
+		if warn {
+			anyWarn = true
+		}
+		parts = append(parts, fmt.Sprintf("%s:%s=%s%s ← %s", e.Tool, e.Key, e.Endpoint.DisplayURL(), note, e.Origin))
 	}
 	icon, color := "✔", ansiGreen
 	if anyDead {

@@ -298,6 +298,20 @@ type GitConfigData struct {
 	Endpoints []ProxyEndpoint `json:"endpoints,omitempty"`
 }
 
+// ToolProxyEntry records a proxy setting discovered from a developer toolchain config (npm, pnpm, Docker, pip).
+type ToolProxyEntry struct {
+	Tool     string        `json:"tool"`
+	Key      string        `json:"key"`
+	Origin   string        `json:"origin"`
+	Endpoint ProxyEndpoint `json:"endpoint"`
+}
+
+// ToolConfigData holds proxy settings discovered across developer toolchain configs.
+type ToolConfigData struct {
+	Entries   []ToolProxyEntry `json:"entries,omitempty"`
+	Endpoints []ProxyEndpoint  `json:"endpoints,omitempty"`
+}
+
 // Snapshot captures the complete read-only system state collected by all probes.
 type Snapshot struct {
 	Probes      map[string]ProbeResult `json:"probes"`
@@ -305,6 +319,7 @@ type Snapshot struct {
 	TUNRoute    *TUNRouteData          `json:"tun_route,omitempty"`
 	ShellEnv    *ShellEnvData          `json:"shell_env,omitempty"`
 	GitConfig   *GitConfigData         `json:"git_config,omitempty"`
+	ToolConfig  *ToolConfigData        `json:"tool_config,omitempty"`
 }
 
 // Finding represents a single deterministic rule violation or warning.

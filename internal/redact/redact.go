@@ -139,6 +139,21 @@ func RedactReport(r model.Report, opts Options) model.Report {
 		out.Snapshot.GitConfig = &gc
 	}
 
+	if r.Snapshot.ToolConfig != nil {
+		tc := *r.Snapshot.ToolConfig
+		tc.Endpoints = redactEndpoints(tc.Endpoints, opts)
+		if tc.Entries != nil {
+			entries := make([]model.ToolProxyEntry, len(tc.Entries))
+			for i, e := range tc.Entries {
+				e.Origin = redactHomePaths(e.Origin, opts.HomeDir)
+				e.Endpoint = redactEndpoint(e.Endpoint, opts)
+				entries[i] = e
+			}
+			tc.Entries = entries
+		}
+		out.Snapshot.ToolConfig = &tc
+	}
+
 	if r.Findings != nil {
 		findings := make([]model.Finding, len(r.Findings))
 		for i, f := range r.Findings {

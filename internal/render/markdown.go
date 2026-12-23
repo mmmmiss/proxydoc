@@ -31,6 +31,7 @@ func RenderMarkdown(w io.Writer, r model.Report) error {
 		{"TUN / Route", formatTUNLayer(r.Snapshot)},
 		{"Shell Env", formatShellEnvLayer(r.Snapshot)},
 		{"Git Config", formatGitConfigLayer(r.Snapshot)},
+		{"Toolchains", formatToolchainsLayer(r.Snapshot)},
 	}
 	for _, row := range rows {
 		fmt.Fprintf(&b, "| %s | %s | `%s` |\n", row.name, row.st.icon, strings.ReplaceAll(row.st.text, "|", "\\|"))

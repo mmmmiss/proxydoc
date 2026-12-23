@@ -46,6 +46,11 @@ Cloud-hosted AI Agent Skills typically require a working LLM API connection. Whe
 
 ## Quick Start
 
+### Homebrew (macOS & Linux)
+```bash
+brew install mmmmiss/tap/proxydoc
+```
+
 ### macOS & Linux (1-line install with SHA256 verification)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mmmmiss/proxydoc/main/scripts/install.sh | sh
@@ -76,15 +81,16 @@ proxydoc --timeout 2s     # Tune local loopback TCP dial timeout
 
 ## What It Detects
 
-### 4 Read-Only Layers
+### 5 Read-Only Layers
 | Layer | macOS | Linux / WSL2 | Windows |
 | --- | --- | --- | --- |
 | **System Proxy** | `scutil --proxy` (top-level HTTP/HTTPS/SOCKS, PAC, `ExceptionsList`) | GNOME `gsettings` (gracefully reports unavailable on headless/non-GNOME) | WinINET registry (`HKCU\...\Internet Settings`) |
 | **TUN / Route** | `ifconfig` + `netstat -rn -f inet` (`utun*`, `0/1`+`128.0/1`, `198.18.0.0/15`) | `ip -o addr show up` + `ip route show` + `/proc/version` WSL2 detection | `route print -4` (lowest-metric default route, Wintun/Fake-IP) |
 | **Shell Env** | Process env (`http_proxy`/`HTTP_PROXY`/...) + static RC line tracer | Same | Process env |
 | **Git Config** | `git config -z --show-origin --show-scope --get-regexp` (`include`, `includeIf`, `worktree`, empty overrides) | Same | Same |
+| **Toolchains** | `npm` / `pnpm` (`~/.npmrc`, `NPM_CONFIG_*`, pnpm `rc`), Docker CLI (`~/.docker/config.json`), `pip` (`pip.conf` / `pip.ini` / `PIP_PROXY`) | Same | Same |
 
-### 6 Deterministic Rules
+### 7 Deterministic Rules
 | Rule | Severity | What It Catches |
 | --- | --- | --- |
 | **R001** | `CONFLICT` / `WARN` | **Dead Proxy Port / Timeout** — Loopback proxy port refuses TCP connections (`CONFLICT`) or times out (`WARN`). |
@@ -93,6 +99,7 @@ proxydoc --timeout 2s     # Tune local loopback TCP dial timeout
 | **R004** | `CONFLICT` / `WARN` | **Git Silent Proxy Override** — `~/.gitconfig`, included files, worktree, or `.git/config` points to a refused or mismatched proxy. |
 | **R005** | `WARN` | **NO_PROXY Missing Loopback Bypass** — Advises independently for `NO_PROXY` and `no_proxy` when `localhost`, `127.0.0.1`, or `::1` is omitted. |
 | **R006** | `CONFLICT` | **WSL2 Loopback Proxy Isolated** — Inside WSL2 NAT mode, proxy targets a refused `127.0.0.1`/`localhost` port instead of the Windows host (recommends `networkingMode=mirrored` or host gateway IP). |
+| **R007** | `CONFLICT` / `WARN` | **Toolchain Dead / Silent Proxy Override** — Detects `npm`, `pnpm`, Docker CLI, and `pip` proxy configs pointing to a refused loopback port (`CONFLICT`) or diverging from System Proxy / TUN (`WARN`). |
 
 ---
 

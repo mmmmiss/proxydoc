@@ -99,3 +99,36 @@ func TestRedactReport_ComprehensiveAndSyntheticSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactReport_ToolConfig(t *testing.T) {
+	ep := model.ParseProxyEndpoint("http://synth_u:synth_p@proxy.corp.internal:7890", "tool:npm:proxy", "/Users/alice/.npmrc:2")
+	r := model.Report{
+		Snapshot: model.Snapshot{
+			ToolConfig: &model.ToolConfigData{
+				Endpoints: []model.ProxyEndpoint{ep},
+				Entries: []model.ToolProxyEntry{
+					{
+						Tool:     "npm",
+						Key:      "proxy",
+						Origin:   "/Users/alice/.npmrc:2",
+						Endpoint: ep,
+					},
+				},
+			},
+		},
+	}
+	red := RedactReport(r, Options{HomeDir: "/Users/alice"})
+	rawJSON, err := json.Marshal(red)
+	if err != nil {
+		t.Fatalf("json marshal failed: %v", err)
+	}
+	out := string(rawJSON)
+	for _, forbidden := range []string{"synth_u", "synth_p", "/Users/alice", "proxy.corp.internal"} {
+		if strings.Contains(out, forbidden) {
+			t.Errorf("redacted ToolConfig leaked %q: %s", forbidden, out)
+		}
+	}
+	if !strings.Contains(out, "~/.npmrc:2") {
+		t.Errorf("expected redacted origin ~/.npmrc:2, got: %s", out)
+	}
+}

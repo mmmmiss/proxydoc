@@ -19,6 +19,7 @@ type deadEndpointRef struct {
 	status   model.DialStatus
 	envKey   string
 	gitEntry *model.GitProxyEntry
+	isTool   bool
 	isSys    bool
 }
 
@@ -54,13 +55,13 @@ func (DeadPortRule) Evaluate(snap model.Snapshot) []model.Finding {
 		if st == model.DialStatusUnknown || st == model.DialStatusListening {
 			return
 		}
-		// Avoid duplicate CONFLICT noise when R002 (TUN+env), R004 (Git), or R006 (WSL2)
-		// already owns the refused port with more specific remediation.
+		// Avoid duplicate CONFLICT noise when R002 (TUN+env), R004 (Git), R006 (WSL2),
+		// or R007 (Toolchains) already owns the refused port with more specific remediation.
 		if st == model.DialStatusRefused {
 			if ref.envKey != "" && (tunActive || isWSL2) {
 				return
 			}
-			if ref.gitEntry != nil {
+			if ref.gitEntry != nil || ref.isTool {
 				return
 			}
 		}
@@ -93,6 +94,11 @@ func (DeadPortRule) Evaluate(snap model.Snapshot) []model.Finding {
 	if snap.SystemProxy != nil {
 		for _, ep := range snap.SystemProxy.Endpoints {
 			addRef(deadEndpointRef{ep: ep, isSys: true})
+		}
+	}
+	if snap.ToolConfig != nil {
+		for _, entry := range snap.ToolConfig.Entries {
+			addRef(deadEndpointRef{ep: entry.Endpoint, isTool: true})
 		}
 	}
 

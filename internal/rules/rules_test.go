@@ -357,3 +357,84 @@ func TestEvaluate_R006WSLLoopbackIsolated(t *testing.T) {
 		t.Fatalf("expected 0 findings when WSL2 loopback proxy is listening, got: %+v", findings)
 	}
 }
+
+func TestToolOverrideRule_R007(t *testing.T) {
+	epRefused := model.ParseProxyEndpoint("http://127.0.0.1:7890", "tool:npm:proxy", "~/.npmrc:2")
+	epRefused.Reachable = boolPtr(false)
+	epRefused.DialStatus = model.DialStatusRefused
+
+	epAlive := model.ParseProxyEndpoint("http://127.0.0.1:7890", "tool:docker:default.httpProxy", "~/.docker/config.json")
+	epAlive.Reachable = boolPtr(true)
+	epAlive.DialStatus = model.DialStatusListening
+
+	epOther := model.ParseProxyEndpoint("http://127.0.0.1:1087", "tool:pip:proxy", "~/.config/pip/pip.conf:2")
+	epOther.Reachable = boolPtr(true)
+	epOther.DialStatus = model.DialStatusListening
+
+	epTimeout := model.ParseProxyEndpoint("http://127.0.0.1:9000", "tool:npm:https-proxy", "~/.npmrc:3")
+	epTimeout.Reachable = boolPtr(false)
+	epTimeout.DialStatus = model.DialStatusTimeout
+
+	// 1. Refused port -> R007 CONFLICT with tool-specific fix command (no duplicate R001)
+	snap := model.Snapshot{
+		ToolConfig: &model.ToolConfigData{
+			Entries: []model.ToolProxyEntry{
+				{Tool: "npm", Key: "proxy", Origin: "~/.npmrc:2", Endpoint: epRefused},
+				{Tool: "docker", Key: "proxies.default.httpProxy", Origin: "~/.docker/config.json", Endpoint: epRefused},
+				{Tool: "pip", Key: "PIP_PROXY", Origin: "env:PIP_PROXY", Endpoint: epRefused},
+			},
+		},
+	}
+	findings, summary := Evaluate(snap, DefaultRules())
+	if summary.ConflictCount != 3 {
+		t.Fatalf("expected 3 R007 conflicts, got %+v", findings)
+	}
+	for _, f := range findings {
+		if f.RuleID != "R007" {
+			t.Errorf("expected R007 without duplicate R001, got %s", f.RuleID)
+		}
+	}
+
+	// 2. System proxy enabled & mismatch -> R007 WARN; matching -> no finding
+	sysEp := model.ParseProxyEndpoint("http://127.0.0.1:7890", "sysproxy:http", "macOS scutil")
+	snapMismatch := model.Snapshot{
+		SystemProxy: &model.SystemProxyData{Enabled: true, Endpoints: []model.ProxyEndpoint{sysEp}},
+		ToolConfig: &model.ToolConfigData{
+			Entries: []model.ToolProxyEntry{
+				{Tool: "docker", Key: "proxies.default.httpProxy", Origin: "~/.docker/config.json", Endpoint: epAlive},
+				{Tool: "pip", Key: "proxy", Origin: "~/.config/pip/pip.conf:2", Endpoint: epOther},
+			},
+		},
+	}
+	findings, summary = Evaluate(snapMismatch, DefaultRules())
+	if len(findings) != 1 || findings[0].RuleID != "R007" || findings[0].Severity != model.SeverityWarn {
+		t.Fatalf("expected 1 R007 WARN for mismatch, got %+v", findings)
+	}
+
+	// 3. TUN active + healthy toolchain proxy -> R007 WARN
+	snapTUN := model.Snapshot{
+		TUNRoute: &model.TUNRouteData{Active: true},
+		ToolConfig: &model.ToolConfigData{
+			Entries: []model.ToolProxyEntry{
+				{Tool: "docker", Key: "proxies.default.httpProxy", Origin: "~/.docker/config.json", Endpoint: epAlive},
+			},
+		},
+	}
+	findings, _ = Evaluate(snapTUN, DefaultRules())
+	if len(findings) != 1 || findings[0].RuleID != "R007" || findings[0].Severity != model.SeverityWarn {
+		t.Fatalf("expected 1 R007 WARN under TUN, got %+v", findings)
+	}
+
+	// 4. Timeout -> R001 WARN (not R007 CONFLICT)
+	snapTO := model.Snapshot{
+		ToolConfig: &model.ToolConfigData{
+			Entries: []model.ToolProxyEntry{
+				{Tool: "npm", Key: "https-proxy", Origin: "~/.npmrc:3", Endpoint: epTimeout},
+			},
+		},
+	}
+	findings, summary = Evaluate(snapTO, DefaultRules())
+	if summary.ConflictCount != 0 || len(findings) != 1 || findings[0].RuleID != "R001" || findings[0].Severity != model.SeverityWarn {
+		t.Fatalf("expected 1 R001 WARN on timeout, got %+v", findings)
+	}
+}

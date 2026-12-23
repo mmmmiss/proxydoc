@@ -34,8 +34,8 @@ func TestCollect_ConcurrentAndDialClassification(t *testing.T) {
 
 	snap := Collect(context.Background(), s, DefaultProbes(), 2*time.Second, 300*time.Millisecond)
 
-	if len(snap.Probes) != 4 {
-		t.Fatalf("got %d probe results, want 4", len(snap.Probes))
+	if len(snap.Probes) != 5 {
+		t.Fatalf("got %d probe results, want 5", len(snap.Probes))
 	}
 	if len(dialer.Dialed) != 2 {
 		t.Fatalf("expected 2 loopback addresses dialed (remote skipped), got %v", dialer.Dialed)

@@ -58,7 +58,7 @@ func TestRenderTerminal_NoColorColorTimeoutAndIncomplete(t *testing.T) {
 	if strings.Contains(out, "\033[") {
 		t.Errorf("expected no ANSI codes in noColor mode")
 	}
-	for _, want := range []string{"proxydoc v0.1.0", "LAYER MATRIX", "utun4 active", "ALL_PROXY=http://127.0.0.1:7890 (port closed)", "R002", "unset ALL_PROXY"} {
+	for _, want := range []string{"proxydoc v0.1.0", "LAYER MATRIX", "Toolchains", "utun4 active", "ALL_PROXY=http://127.0.0.1:7890 (port closed)", "R002", "unset ALL_PROXY"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("terminal output missing %q:\n%s", want, out)
 		}
@@ -116,7 +116,7 @@ func TestRenderMarkdown(t *testing.T) {
 		t.Fatalf("RenderMarkdown error: %v", err)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "| Layer | Status | Detail |") || !strings.Contains(out, "**[CONFLICT] R002") {
+	if !strings.Contains(out, "| Layer | Status | Detail |") || !strings.Contains(out, "| Toolchains |") || !strings.Contains(out, "**[CONFLICT] R002") {
 		t.Errorf("unexpected markdown output:\n%s", out)
 	}
 }

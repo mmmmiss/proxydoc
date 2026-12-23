@@ -25,13 +25,14 @@ type Probe interface {
 	Run(ctx context.Context, s sys.System) Result
 }
 
-// DefaultProbes returns the built-in read-only probes for v0.1.
+// DefaultProbes returns the built-in read-only probes.
 func DefaultProbes() []Probe {
 	return []Probe{
 		SysProxyProbe{},
 		TUNRouteProbe{},
 		ShellEnvProbe{},
 		GitConfigProbe{},
+		ToolchainsProbe{},
 	}
 }
 
@@ -112,6 +113,9 @@ func probeLoopbackEndpoints(ctx context.Context, s sys.System, snap *model.Snaps
 	if snap.GitConfig != nil {
 		collectLoopbackAddrs(snap.GitConfig.Endpoints)
 	}
+	if snap.ToolConfig != nil {
+		collectLoopbackAddrs(snap.ToolConfig.Endpoints)
+	}
 
 	if len(addrs) == 0 {
 		return
@@ -178,6 +182,14 @@ func probeLoopbackEndpoints(ctx context.Context, s sys.System, snap *model.Snaps
 		}
 		for i := range snap.GitConfig.Entries {
 			applyOutcome(&snap.GitConfig.Entries[i].Endpoint)
+		}
+	}
+	if snap.ToolConfig != nil {
+		for i := range snap.ToolConfig.Endpoints {
+			applyOutcome(&snap.ToolConfig.Endpoints[i])
+		}
+		for i := range snap.ToolConfig.Entries {
+			applyOutcome(&snap.ToolConfig.Entries[i].Endpoint)
 		}
 	}
 }

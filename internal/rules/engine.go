@@ -21,6 +21,7 @@ func DefaultRules() []Rule {
 		GitOverrideRule{},
 		NoProxyLeakRule{},
 		WSLLoopbackRule{},
+		ToolOverrideRule{},
 	}
 }
 

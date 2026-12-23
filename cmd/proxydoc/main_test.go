@@ -116,7 +116,7 @@ func TestCLI_HealthyStrictMarkdownAutoRedactAndFlags(t *testing.T) {
 	// --version
 	stdout.Reset()
 	code = run(context.Background(), []string{"--version"}, s, &stdout, &stderr, false)
-	if code != 0 || !strings.Contains(stdout.String(), "proxydoc 0.1.0") {
+	if code != 0 || !strings.Contains(stdout.String(), "proxydoc 0.2.0") {
 		t.Fatalf("unexpected --version: code=%d out=%q", code, stdout.String())
 	}
 
