@@ -2,14 +2,28 @@
 
 # proxydoc
 
-**离线、零 AI 依赖、确定性的代理与 TUN 配置诊断工具 —— 全面覆盖 macOS / Linux / Windows / WSL2 开发环境网络脑裂排查。**
+### 免费开源的跨平台代理 & TUN 路由脑裂诊断 CLI
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml/badge.svg)](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml)
-[![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go)](go.mod)
-[![Release](https://img.shields.io/github/v/release/mmmmiss/proxydoc?include_prereleases)](https://github.com/mmmmiss/proxydoc/releases)
+**100% 本地离线 · 严格只读 · 零第三方依赖 · 5 层探测 + 7 条确定性规则**
 
-[English](README.md) | 简体中文
+<p>
+  <a href="https://github.com/mmmmiss/proxydoc/releases"><img src="https://img.shields.io/github/v/release/mmmmiss/proxydoc?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=10b981" alt="最新版本" /></a>
+  <a href="#快速开始"><img src="https://img.shields.io/badge/%E6%94%AF%E6%8C%81%E5%B9%B3%E5%8F%B0-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20WSL2-3b82f6?style=flat-square" alt="支持平台" /></a>
+  <a href="https://github.com/mmmmiss/proxydoc/releases"><img src="https://img.shields.io/github/downloads/mmmmiss/proxydoc/total?style=flat-square&label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=8b5cf6" alt="累计下载" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%BC%80%E6%BA%90%E5%8D%8F%E8%AE%AE-MIT%20%E5%AE%8C%E5%85%A8%E5%85%8D%E8%B4%B9-6366f1?style=flat-square" alt="开源协议" /></a>
+  <a href="#诊断边界说明"><img src="https://img.shields.io/badge/%E9%9A%90%E7%A7%81%E5%AE%89%E5%85%A8-100%25%20%E6%9C%AC%E5%9C%B0%E7%A6%BB%E7%BA%BF%E5%8F%AA%E8%AF%BB-f59e0b?style=flat-square" alt="隐私安全" /></a>
+  <a href="https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mmmmiss/proxydoc/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+</p>
+
+<p>
+  <a href="#快速开始">⬇️ <b>立即安装</b></a> ·
+  <a href="#为什么需要-proxydoc">✨ <b>核心亮点</b></a> ·
+  <a href="#检测维度与规则">🛡️ <b>检测规则</b></a> ·
+  <a href="#可选-ai-agent-skillskillmd">🤖 <b>AI Skill</b></a> ·
+  <a href="#扩展与贡献">🤝 <b>参与贡献</b></a>
+</p>
+
+<p><a href="README.md">English</a> · <b>简体中文</b></p>
 
 </div>
 

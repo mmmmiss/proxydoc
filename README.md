@@ -2,14 +2,28 @@
 
 # proxydoc
 
-**An offline, zero-AI-dependency, deterministic CLI that inspects local proxy & TUN configuration across macOS, Linux, Windows, and WSL2.**
+### Offline, Read-Only Proxy & TUN Split-Brain Diagnostic CLI
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml/badge.svg)](https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml)
-[![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go)](go.mod)
-[![Release](https://img.shields.io/github/v/release/mmmmiss/proxydoc?include_prereleases)](https://github.com/mmmmiss/proxydoc/releases)
+**100% Offline · Strictly Read-Only · Zero Third-Party Deps · 5 Probes + 7 Deterministic Rules**
 
-English | [简体中文](README_CN.md)
+<p>
+  <a href="https://github.com/mmmmiss/proxydoc/releases"><img src="https://img.shields.io/github/v/release/mmmmiss/proxydoc?style=flat-square&label=Release&color=10b981" alt="Release" /></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20WSL2-3b82f6?style=flat-square" alt="Platforms" /></a>
+  <a href="https://github.com/mmmmiss/proxydoc/releases"><img src="https://img.shields.io/github/downloads/mmmmiss/proxydoc/total?style=flat-square&label=Downloads&color=8b5cf6" alt="Total Downloads" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6366f1?style=flat-square" alt="License: MIT" /></a>
+  <a href="#scope--boundaries"><img src="https://img.shields.io/badge/Privacy-100%25%20Offline%20%26%20Read--Only-f59e0b?style=flat-square" alt="Privacy" /></a>
+  <a href="https://github.com/mmmmiss/proxydoc/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mmmmiss/proxydoc/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+</p>
+
+<p>
+  <a href="#quick-start">⬇️ <b>Quick Start</b></a> ·
+  <a href="#why-proxydoc">✨ <b>Why proxydoc</b></a> ·
+  <a href="#what-it-detects">🛡️ <b>Rules &amp; Probes</b></a> ·
+  <a href="#optional-ai-agent-skill-skillmd">🤖 <b>AI Agent Skill</b></a> ·
+  <a href="#extending-proxydoc--good-first-issues">🤝 <b>Contributing</b></a>
+</p>
+
+<p><b>English</b> · <a href="README_CN.md">简体中文</a></p>
 
 </div>
 
